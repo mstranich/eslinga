@@ -1,0 +1,72 @@
+---
+status: planned
+created: 2026-11-28
+priority: medium
+tags:
+- ui
+- avalonia
+- containers
+- logs
+- settings
+depends_on:
+- 002-engine-lifecycle-and-maintenance
+- 003-docker-mtls-api-client
+- 004-native-lan-port-proxy-and-firewall
+- 005-avalonia-tray-and-flyout-shell
+created_at: 2026-11-28T16:06:33.174636500Z
+updated_at: 2026-11-28T16:06:33.174636500Z
+---
+
+# Ventana principal Avalonia estilo Sidekick: contenedores, puertos y mantenimiento
+
+## Overview
+
+Implementar la ventana principal completa en Avalonia UI con estética plana, limpia y orientada a teclado inspirada en **Sidekick Docker**, accesible desde el flyout de `005-avalonia-tray-and-flyout-shell` para operar contenedores, inspeccionar logs en vivo, controlar puertos LAN TCP/UDP, ejecutar mantenimiento del entorno WSL y editar `etc/config.json`.
+
+Depende de `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client`, `004-native-lan-port-proxy-and-firewall` y `005-avalonia-tray-and-flyout-shell`.
+
+## Design
+
+### Estructura general estilo Sidekick
+
+- **Barra de pestañas superior:** `1 Contenedores`, `2 Puertos LAN`, `3 Motor y Mantenimiento`, `4 Configuración`, más indicador derecho con estado del motor, IP LAN y botón de minimizar a la bandeja.
+- **Barra inferior de atajos:** muestra acciones rápidas sensibles al contexto (`S: Stop`, `r: Restart`, `p: Pause`, `b: Abrir en navegador`, `c: Copiar logs`, `/: Filtrar`, `1-4: Cambiar vista`) y contador en vivo (`X/Y corriendo · N puertos LAN`).
+
+### Vistas principales
+
+1. **Pestaña `Contenedores` (maestro-detalle):**
+   - Panel izquierdo agrupado en `RUNNING` y `STOPPED` con estado de salud (`healthy`, `exited`) y tiempo de ejecución; actualización reactiva vía `003-docker-mtls-api-client`.
+   - Panel derecho con sub-pestañas: `Logs` (visor virtualizado monoespaciado con filas alternadas, barra `Filter logs...`, toggle `exact`, auto-scroll y botón `Copiar`), `Puertos LAN`, `Stats` (CPU/RAM/Red en vivo), `Env`, `Config` y `Labels`.
+   - Acciones directas sobre el contenedor seleccionado (`Start`, `Stop`, `Restart`, `Pause`, `Remove` con confirmación, abrir URL en navegador des-elevado).
+
+2. **Pestaña `Puertos LAN`:**
+   - Tabla en vivo alimentada por `004-native-lan-port-proxy-and-firewall` con contenedor origen, puerto interno, puerto externo, protocolo (**TCP / UDP**), dirección de escucha LAN, regla de Windows Firewall (`bwd LAN: ...`) y estado del listener.
+   - Acciones globales y por fila: `Resincronizar`, `Limpiar reglas`, `Abrir en navegador` (para puertos HTTP) y `Copiar dirección LAN`.
+
+3. **Pestaña `Motor y Mantenimiento`:**
+   - Resumen de `bare-docker/ext4.vhdx` y `data.vhdx` (ruta real, tamaño actual/máximo, estado de montaje y versiones de Docker/Alpine).
+   - Flujos guiados de `002-engine-lifecycle-and-maintenance` con barra de progreso y consola de salida integrada: `Instalar / Reparar`, `Actualizar Alpine y Docker` (con checkbox de backup `.tar` previo activo por defecto) y `Desinstalar` (resaltando la preservación de `data.vhdx` salvo confirmación explícita).
+   - Visor integrado de archivos `start.log` y `expose.log`.
+
+4. **Pestaña `Configuración`:**
+   - Editor visual validado sobre `etc/config.json` (rutas, tamaño máximo al crear disco, tarea de autoinicio, exposición LAN, puerto TLS, opciones Alpine) con avisos claros sobre qué cambios requieren reiniciar el motor o volver a registrar la tarea de autoinicio.
+
+## Plan
+
+- [ ] Construir el shell de `MainWindow` en Avalonia con navegación por pestañas (`1`–`4`), tema claro/oscuro y barra inferior de atajos.
+- [ ] Implementar la vista maestro-detalle `ContainersView` con lista `RUNNING`/`STOPPED`, sub-pestañas y visor virtualizado de `Logs` con filtro `exact` y copia.
+- [ ] Implementar `LanPortsView` mostrando enlaces TCP/UDP activos, estado de Firewall y acciones de resincronización/limpieza.
+- [ ] Implementar `EngineMaintenanceView` con asistentes de instalación, actualización con backup y desinstalación segura más visor de logs del sistema.
+- [ ] Implementar `SettingsView` con validación de `etc/config.json` y avisos contextuales de aplicación de cambios.
+- [ ] Verificar liberación de recursos al cerrar la ventana principal (manteniendo la app viva en la bandeja de `005-avalonia-tray-and-flyout-shell`).
+
+## Test
+
+- [ ] Seleccionar contenedores en `RUNNING`/`STOPPED` cambia instantáneamente los logs, métricas y puertos sin bloquear el hilo de UI.
+- [ ] El filtro de logs soporta búsqueda incremental y coincidencia exacta con listas largas (>10.000 líneas) manteniendo fluidez mediante virtualización.
+- [ ] La pestaña `Puertos LAN` refleja en vivo el alta y baja de puertos TCP y UDP al iniciar o detener contenedores.
+- [ ] Al cerrar la ventana principal con `X`, la ventana se oculta/descarga y la aplicación continúa operativa en el tray sin pérdida de estado.
+
+## Notes
+
+- La pestaña `Contenedores` y las vistas de imágenes/volúmenes extensas se mantienen enfocadas en la operatividad diaria (inspección, logs, control rápido y puertos), dejando operaciones complejas de build o compose a `docker-compose.exe` y clientes externos.
