@@ -10,7 +10,23 @@ public sealed record StatusReportDto(
     string? ConfigError,
     string? DistributionName,
     ResolvedPathsDto? ResolvedPaths,
-    ElevationStatusDto Elevation);
+    ElevationStatusDto Elevation,
+    EngineStatusDto? Engine = null);
+
+public sealed record EngineStatusDto(
+    bool IsAvailable,
+    string? ErrorMessage,
+    double LatencyMs,
+    string? DockerVersion,
+    string? ApiVersion,
+    string? KernelVersion,
+    int ContainersTotal,
+    int ContainersRunning,
+    int ContainersPaused,
+    int ContainersStopped,
+    int ImagesCount,
+    int CpuCount,
+    long MemoryTotalBytes);
 
 public sealed record ResolvedPathsDto(
     string DistributionDirectory,
@@ -32,4 +48,5 @@ public sealed record ElevationStatusDto(
     WriteIndented = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(StatusReportDto))]
+[JsonSerializable(typeof(EngineStatusDto))]
 public sealed partial class AppJsonContext : JsonSerializerContext;

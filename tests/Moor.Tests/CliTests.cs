@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Moor.App;
 using Moor.Core.Configuration;
+using Moor.Core.Docker;
 using Moor.Core.Engine;
 using Moor.Core.Logging;
 using Xunit;
@@ -103,6 +104,52 @@ public sealed class CliTests : IDisposable
         Assert.Equal("status-distro", report.DistributionName);
         Assert.NotNull(report.ResolvedPaths);
         Assert.Equal(Path.GetFullPath(Path.Combine(_tempRoot, "runtime", "data.vhdx")), report.ResolvedPaths.DataVhdx);
+    }
+
+    [Fact]
+    public void Dispatcher_StatusJson_IncludesEngineStatusWhenClientAvailable()
+    {
+        string configPath = Path.Combine(_tempRoot, "etc", "config.json");
+        File.WriteAllText(configPath, """
+            {
+              "distributionName": "status-distro"
+            }
+            """);
+
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        CliDispatcher dispatcher = new(
+            stdout: stdout,
+            stderr: stderr,
+            workspaceBaseOverride: _tempRoot,
+            dockerClientFactory: _ => new StubDockerApiClient(new DockerEngineStatus(
+                IsAvailable: true,
+                ErrorMessage: null,
+                Latency: TimeSpan.FromMilliseconds(12.5),
+                DockerVersion: "27.3.1",
+                ApiVersion: "1.47",
+                KernelVersion: "6.6.36",
+                OperatingSystem: "Alpine Linux",
+                Architecture: "x86_64",
+                ContainersTotal: 4,
+                ContainersRunning: 3,
+                ContainersPaused: 0,
+                ContainersStopped: 1,
+                ImagesCount: 6,
+                CpuCount: 8,
+                MemoryTotalBytes: 8589934592,
+                DockerRootDir: "/mnt/docker-data/docker",
+                CheckedAt: DateTimeOffset.UtcNow)));
+
+        int exitCode = dispatcher.Execute(["status", "--config", configPath, "--json"]);
+
+        Assert.Equal(0, exitCode);
+        StatusReportDto? report = JsonSerializer.Deserialize(stdout.ToString(), AppJsonContext.Default.StatusReportDto);
+        Assert.NotNull(report?.Engine);
+        Assert.True(report.Engine.IsAvailable);
+        Assert.Equal("27.3.1", report.Engine.DockerVersion);
+        Assert.Equal(3, report.Engine.ContainersRunning);
+        Assert.Equal(8, report.Engine.CpuCount);
     }
 
     [Fact]
@@ -237,5 +284,25 @@ public sealed class CliTests : IDisposable
             ExecutedActions.Add("uninstall");
             return Task.FromResult(new UninstallResult(true, "Uninstalled"));
         }
+    }
+
+    private sealed class StubDockerApiClient(DockerEngineStatus status) : IDockerApiClient
+    {
+        public Task<bool> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(status.IsAvailable);
+        public Task<DockerVersionDto> GetVersionAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<DockerInfoDto> GetInfoAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<DockerEngineStatus> GetEngineStatusAsync(CancellationToken cancellationToken = default) => Task.FromResult(status);
+        public Task<IReadOnlyList<DockerContainerSummaryDto>> ListContainersAsync(bool all = true, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<DockerContainerInspectDto> InspectContainerAsync(string containerId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task StartContainerAsync(string containerId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task StopContainerAsync(string containerId, int? timeoutSeconds = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task RestartContainerAsync(string containerId, int? timeoutSeconds = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task PauseContainerAsync(string containerId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task UnpauseContainerAsync(string containerId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task RemoveContainerAsync(string containerId, bool force = false, bool removeVolumes = false, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public IAsyncEnumerable<DockerEventDto> StreamEventsOnceAsync(IReadOnlyCollection<string>? containerActions = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public IAsyncEnumerable<DockerLogEntry> StreamContainerLogsAsync(string containerId, DockerLogOptions? options = null, bool? isTty = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public IAsyncEnumerable<DockerContainerStatsSample> StreamContainerStatsAsync(string containerId, bool stream = true, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public void Dispose() { }
     }
 }

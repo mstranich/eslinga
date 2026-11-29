@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Moor.Core.Configuration;
+using Moor.Core.Docker;
 using Moor.Core.Engine;
 using Moor.Core.Logging;
 using Moor.Core.Processes;
@@ -27,6 +28,7 @@ public sealed class CliDispatcher
     private readonly TextReader? _stdin;
     private readonly string? _workspaceBaseOverride;
     private readonly Func<IMoorLogger?, EngineServiceSet> _serviceFactory;
+    private readonly Func<DockerClientOptions, IDockerApiClient>? _dockerClientFactory;
 
     public CliDispatcher(
         ConfigStore? configStore = null,
@@ -36,7 +38,8 @@ public sealed class CliDispatcher
         string? workspaceBaseOverride = null,
         IProcessRunner? processRunner = null,
         Func<IMoorLogger?, EngineServiceSet>? serviceFactory = null,
-        TextReader? stdin = null)
+        TextReader? stdin = null,
+        Func<DockerClientOptions, IDockerApiClient>? dockerClientFactory = null)
     {
         _configStore = configStore ?? new ConfigStore();
         _elevationService = elevationService ?? new ElevationService();
@@ -46,6 +49,7 @@ public sealed class CliDispatcher
         _stdin = stdin;
         _workspaceBaseOverride = workspaceBaseOverride;
         _serviceFactory = serviceFactory ?? CreateDefaultServices;
+        _dockerClientFactory = dockerClientFactory;
     }
 
     public int Execute(string[] args)
@@ -85,7 +89,7 @@ public sealed class CliDispatcher
 
         if (command == "status")
         {
-            return ExecuteStatus(locations, parsed.Options.Json);
+            return await ExecuteStatusAsync(locations, parsed.Options.Json, cancellationToken).ConfigureAwait(false);
         }
 
         if (command == "expose")
@@ -368,7 +372,7 @@ public sealed class CliDispatcher
         return 2;
     }
 
-    private int ExecuteStatus(ConfigLocations locations, bool asJson)
+    private async Task<int> ExecuteStatusAsync(ConfigLocations locations, bool asJson, CancellationToken cancellationToken)
     {
         UserIdentityInfo user = _elevationService.GetCurrentUser();
         DesktopSessionCheckResult sessionCheck = _elevationService.CheckDesktopSessionUserMatch();
@@ -384,6 +388,38 @@ public sealed class CliDispatcher
         catch (Exception ex) when (ex is ConfigValidationException or JsonException or IOException)
         {
             configError = ex.Message;
+        }
+
+        EngineStatusDto? engineDto = null;
+        if (loadResult is not null)
+        {
+            DockerClientOptions clientOptions = DockerClientOptions.FromConfig(
+                loadResult.Config,
+                loadResult.Paths,
+                requestTimeout: TimeSpan.FromSeconds(3));
+
+            if (_dockerClientFactory is not null || clientOptions.CertificatesExist())
+            {
+                using IDockerApiClient dockerClient = _dockerClientFactory is not null
+                    ? _dockerClientFactory(clientOptions)
+                    : new DockerApiClient(clientOptions);
+
+                DockerEngineStatus engineStatus = await dockerClient.GetEngineStatusAsync(cancellationToken).ConfigureAwait(false);
+                engineDto = new EngineStatusDto(
+                    IsAvailable: engineStatus.IsAvailable,
+                    ErrorMessage: engineStatus.ErrorMessage,
+                    LatencyMs: Math.Round(engineStatus.Latency.TotalMilliseconds, 2),
+                    DockerVersion: engineStatus.DockerVersion,
+                    ApiVersion: engineStatus.ApiVersion,
+                    KernelVersion: engineStatus.KernelVersion,
+                    ContainersTotal: engineStatus.ContainersTotal,
+                    ContainersRunning: engineStatus.ContainersRunning,
+                    ContainersPaused: engineStatus.ContainersPaused,
+                    ContainersStopped: engineStatus.ContainersStopped,
+                    ImagesCount: engineStatus.ImagesCount,
+                    CpuCount: engineStatus.CpuCount,
+                    MemoryTotalBytes: engineStatus.MemoryTotalBytes);
+            }
         }
 
         if (asJson)
@@ -410,7 +446,8 @@ public sealed class CliDispatcher
                     user.IsLocalSystem,
                     sessionCheck.IsMismatch,
                     sessionCheck.DesktopUser,
-                    sessionCheck.WarningMessage));
+                    sessionCheck.WarningMessage),
+                Engine: engineDto);
 
             _stdout.WriteLine(JsonSerializer.Serialize(dto, AppJsonContext.Default.StatusReportDto));
             return loadResult is null ? 1 : 0;
@@ -435,6 +472,22 @@ public sealed class CliDispatcher
         _stdout.WriteLine($"Data VHDX:   {loadResult.Paths.DataVhdx}");
         _stdout.WriteLine($"Logs dir:    {loadResult.Paths.Logs}");
         _stdout.WriteLine($"Certs dir:   {loadResult.Paths.ClientCertificates}");
+
+        if (engineDto is not null)
+        {
+            if (engineDto.IsAvailable)
+            {
+                double memGiB = engineDto.MemoryTotalBytes / (1024.0 * 1024.0 * 1024.0);
+                _stdout.WriteLine($"Engine:      running (Docker {engineDto.DockerVersion}, API {engineDto.ApiVersion}, {engineDto.LatencyMs:F1} ms)");
+                _stdout.WriteLine($"Resources:   {engineDto.CpuCount} CPUs, {memGiB:F2} GiB RAM, kernel {engineDto.KernelVersion}");
+                _stdout.WriteLine($"Containers:  {engineDto.ContainersRunning} running / {engineDto.ContainersPaused} paused / {engineDto.ContainersStopped} stopped ({engineDto.ContainersTotal} total, {engineDto.ImagesCount} images)");
+            }
+            else
+            {
+                _stdout.WriteLine($"Engine:      unavailable ({engineDto.ErrorMessage})");
+            }
+        }
+
         return 0;
     }
 

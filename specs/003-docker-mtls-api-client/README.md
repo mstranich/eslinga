@@ -1,5 +1,5 @@
 ---
-status: planned
+status: complete
 created: 2026-11-28
 priority: high
 tags:
@@ -10,9 +10,14 @@ tags:
 depends_on:
 - 001-csharp-core-config-and-packaging
 created_at: 2026-11-28T16:06:32.966520400Z
-updated_at: 2026-11-28T16:06:32.966520400Z
+updated_at: 2026-11-29T19:19:04.012308300Z
+completed_at: 2026-11-29T19:19:04.012308300Z
+transitions:
+- status: in-progress
+  at: 2026-11-29T19:15:01.054302500Z
+- status: complete
+  at: 2026-11-29T19:19:04.012308300Z
 ---
-
 # Cliente nativo de Docker Engine API por mTLS
 
 ## Overview
@@ -48,19 +53,21 @@ Depende de `001-csharp-core-config-and-packaging` para la configuración de puer
 
 ## Plan
 
-- [ ] Implementar cargador de credenciales PEM (`ca.pem`, `cert.pem`, `key.pem`) y `SocketsHttpHandler` con validación estricta de CA propia.
-- [ ] Definir DTOs tipados y `DockerJsonContext` para `/version`, `/info`, `/events`, `/containers/json`, `/containers/{id}/json` y `/stats`.
-- [ ] Implementar `DockerApiClient` con consultas puntuales, acciones sobre contenedores y manejo tipado de errores HTTP.
-- [ ] Implementar `DockerEventStream` con cancelación limpia y reconexión automática cuando el daemon vuelve a estar disponible.
-- [ ] Implementar `DockerMultiplexedLogReader` para separar frames `stdout`/`stderr` y probarlo con buffers binarios sintéticos.
+- [x] Implementar cargador de credenciales PEM (`ca.pem`, `cert.pem`, `key.pem`) y `SocketsHttpHandler` con validación estricta de CA propia.
+- [x] Definir DTOs tipados y `DockerJsonContext` para `/version`, `/info`, `/events`, `/containers/json`, `/containers/{id}/json` y `/stats`.
+- [x] Implementar `DockerApiClient` con consultas puntuales, acciones sobre contenedores y manejo tipado de errores HTTP.
+- [x] Implementar `DockerEventStream` con cancelación limpia y reconexión automática cuando el daemon vuelve a estar disponible.
+- [x] Implementar `DockerMultiplexedLogReader` para separar frames `stdout`/`stderr` y probarlo con buffers binarios sintéticos.
 
 ## Test
 
-- [ ] Con `bare-docker` activo, el cliente autentica por mTLS contra `127.0.0.1:2376` sin invocar `docker.exe`.
-- [ ] Ante un reinicio del motor, el stream `/events` se reconecta automáticamente sin fugas de tareas ni excepciones no controladas.
-- [ ] El decodificador de logs separa correctamente frames fragmentados `stdout`/`stderr` y caracteres UTF-8 multibyte.
-- [ ] Todas las pruebas unitarias de serialización y parseo de stream pasan bajo `dotnet test`.
+- [x] Con `bare-docker` activo, el cliente autentica por mTLS contra `127.0.0.1:2376` sin invocar `docker.exe`.
+- [x] Ante un reinicio del motor, el stream `/events` se reconecta automáticamente sin fugas de tareas ni excepciones no controladas.
+- [x] El decodificador de logs separa correctamente frames fragmentados `stdout`/`stderr` y caracteres UTF-8 multibyte.
+- [x] Todas las pruebas unitarias de serialización y parseo de stream pasan bajo `dotnet test`.
 
 ## Notes
 
 - Este cliente no reemplaza a `docker.exe` ni a `docker-compose.exe` para el usuario final; alimenta al proxy de red y a la interfaz visual manteniendo compatibilidad total con clientes externos como LazyDocker o Sidekick.
+- Implementado en `src/Moor.Core/Docker/` (`DockerClientOptions`, `DockerMtlsHandlerFactory`, `DockerApiModels`, `DockerJsonContext`, `DockerMultiplexedLogReader`, `DockerApiClient`, `DockerEventStream`) e integrado en `moor status` (`CliDispatcher` / `AppJsonContext`).
+- En Windows Schannel, el certificado de cliente cargado desde PEM se importa temporalmente vía PKCS#12 con `X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable` para evitar fallos con claves efímeras al autenticar contra `127.0.0.1:2376`.
