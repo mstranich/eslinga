@@ -29,13 +29,13 @@ Depende de `001-csharp-core-config-and-packaging` (elevación UAC, configuració
 
 1. **Soporte completo TCP y UDP en memoria:**
    - `netsh interface portproxy` no soporta UDP, dejando inaccesibles desde la LAN puertos como Transmission `51413/udp`, DNS o servicios multimedia.
-   - `Bwd.Core` implementa un `TcpPortForwarder` (`TcpListener`/`Socket` con copia bidireccional `CopyToAsync` y buffers pooled) y un `UdpPortForwarder` (`Socket`/`UdpClient` con tabla concurrente de sesiones `(clienteRemoto -> socketHaciaLoopback)` y expiración por inactividad/TTL).
+   - `Moor.Core` implementa un `TcpPortForwarder` (`TcpListener`/`Socket` con copia bidireccional `CopyToAsync` y buffers pooled) y un `UdpPortForwarder` (`Socket`/`UdpClient` con tabla concurrente de sesiones `(clienteRemoto -> socketHaciaLoopback)` y expiración por inactividad/TTL).
    - Ambos escuchan en la IPv4 LAN activa del host (evitando colisión con el relay automático de WSL en `127.0.0.1`) y reenvían hacia `127.0.0.1:<puertoPublicado>`.
 
 2. **Gestión atómica de Windows Firewall (sin `netsh` ni cmdlets lentos):**
    - Uso directo de la API COM `HNetCfg.FwPolicy2` (`INetFwPolicy2` / `INetFwRule`) con tipos COM explícitos compatibles con trimming.
-   - Mantiene la convención de nombres (`<ruleNamePrefix>: <puerto>/<proto>`, por defecto `bwd LAN: 8080/tcp`, `bwd LAN: 51413/udp`) y perfil configurable (`Private` por defecto).
-   - Solo crea, actualiza o elimina reglas con ese prefijo; jamás altera reglas manuales ni de otras aplicaciones.
+   - Respeta `lanExposure.ruleNamePrefix` desde `etc/config.json` (`<ruleNamePrefix>: <puerto>/<proto>`): conserva `bwd LAN` en configuraciones migradas y permite `Moor LAN` en instalaciones nuevas, con perfil configurable (`Private` por defecto).
+   - Solo crea, actualiza o elimina reglas bajo ese prefijo; jamás altera reglas manuales ni de otras aplicaciones.
 
 3. **Reconciliación reactiva por eventos y cambios de red:**
    - Reconcilia automáticamente al iniciar, al recibir eventos de Docker desde `003-docker-mtls-api-client` (`start`, `die`, `stop`, `destroy`) y al dispararse `NetworkChange.NetworkAddressChanged` en Windows (cambio de Wi-Fi, Ethernet, DHCP o VPN).
@@ -44,14 +44,14 @@ Depende de `001-csharp-core-config-and-packaging` (elevación UAC, configuració
 
 4. **Limpieza garantizada:**
    - Al detener un contenedor, desactivar exposición LAN, detener el motor o cerrar la aplicación, cierra los sockets activos de forma inmediata y elimina las reglas de firewall gestionadas.
-   - Al arrancar, limpia cualquier regla residual `bwd LAN:` o `netsh portproxy` heredada de sesiones previas cerradas abruptamente.
+   - Al arrancar, limpia de forma defensiva cualquier regla residual (`Moor LAN:` / `bwd LAN:`) o entrada `netsh portproxy` heredada de sesiones previas cerradas abruptamente.
 
 ## Plan
 
 - [ ] Implementar `HostNetworkMonitor` para detectar la IPv4 LAN preferida y suscribirse a `NetworkChange.NetworkAddressChanged` con *debounce*.
 - [ ] Implementar `TcpPortForwarder` asíncrono con cancelación limpia por puerto y manejo de errores de enlace (`AddressAlreadyInUse`).
 - [ ] Implementar `UdpPortForwarder` con tabla de sesiones por endpoint cliente, respuesta bidireccional y limpieza periódica por TTL.
-- [ ] Implementar `FirewallManager` vía `HNetCfg.FwPolicy2` (TCP/UDP, perfil configurable, filtrado estricto por prefijo `bwd LAN`).
+- [ ] Implementar `FirewallManager` vía `HNetCfg.FwPolicy2` (TCP/UDP, perfil configurable, filtrado estricto por `lanExposure.ruleNamePrefix`).
 - [ ] Implementar `LanExposureCoordinator` conectado al stream `/events` de `003-docker-mtls-api-client` y exponer comandos CLI (`expose`, `expose -Clear`).
 - [ ] Agregar pruebas unitarias de cálculo de puertos elegibles (`0.0.0.0` vs `127.0.0.1`, TCP+UDP) y pruebas loopback del proxy TCP y UDP.
 
@@ -59,7 +59,7 @@ Depende de `001-csharp-core-config-and-packaging` (elevación UAC, configuració
 
 - [ ] Un contenedor que publica `0.0.0.0:51413:51413/udp` y `0.0.0.0:8080:80/tcp` recibe tráfico TCP y UDP en `<IP-LAN>:<puerto>` desde otro equipo o prueba local en la interfaz LAN.
 - [ ] Un puerto declarado como `127.0.0.1:5055:5055` nunca abre listener LAN ni regla de firewall.
-- [ ] Al detener el contenedor o apagar el motor, los listeners y las reglas `bwd LAN: ...` desaparecen en menos de 2 segundos.
+- [ ] Al detener el contenedor o apagar el motor, los listeners y las reglas gestionadas desaparecen en menos de 2 segundos.
 - [ ] Ante un cambio simulado o real de IPv4 del host, los listeners se re-vinculan automáticamente a la nueva dirección.
 
 ## Notes

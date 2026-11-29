@@ -1,0 +1,82 @@
+using Moor.Core.Configuration;
+using Moor.Core.Ipc;
+using Moor.Core.Logging;
+using Moor.Core.Security;
+
+namespace Moor.App;
+
+internal static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        if (args.Length > 0)
+        {
+            ConsoleHost.TryAttachParentConsole();
+            CliDispatcher dispatcher = new();
+            return dispatcher.Execute(args);
+        }
+
+        return await RunGuiModeAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<int> RunGuiModeAsync()
+    {
+        using SingleInstanceCoordinator coordinator = new();
+        if (!coordinator.IsPrimary)
+        {
+            try
+            {
+                IpcResponse response = await coordinator
+                    .SendToPrimaryAsync(new IpcMessage("activate"), TimeSpan.FromSeconds(5))
+                    .ConfigureAwait(false);
+                return response.Ok ? response.ExitCode : 1;
+            }
+            catch
+            {
+                return 1;
+            }
+        }
+
+        ConfigLocations locations = PathResolver.ResolveConfigLocations();
+        ConfigStore store = new();
+        ConfigLoadResult configResult = store.LoadOrDefault(locations.ConfigPath, locations.DefaultConfigPath);
+
+        using MoorLogger logger = new([new RotatingFileLogSink(configResult.Paths.Logs)]);
+        ElevationService elevationService = new();
+        DesktopSessionCheckResult sessionCheck = elevationService.CheckDesktopSessionUserMatch();
+        if (sessionCheck.IsMismatch && !string.IsNullOrWhiteSpace(sessionCheck.WarningMessage))
+        {
+            logger.Warning(LogChannel.App, "security", sessionCheck.WarningMessage);
+        }
+
+        using CancellationTokenSource shutdownCts = new();
+        Console.CancelKeyPress += (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            shutdownCts.Cancel();
+        };
+
+        PlaceholderGuiShellHost shellHost = new(logger);
+
+        coordinator.StartServer((message, _) =>
+        {
+            if (string.Equals(message.Command, "activate", StringComparison.OrdinalIgnoreCase))
+            {
+                shellHost.NotifyActivate();
+                return Task.FromResult(new IpcResponse(Ok: true, ExitCode: 0, Message: "Activated."));
+            }
+
+            if (string.Equals(message.Command, "shutdown", StringComparison.OrdinalIgnoreCase))
+            {
+                shutdownCts.Cancel();
+                return Task.FromResult(new IpcResponse(Ok: true, ExitCode: 0, Message: "Shutting down."));
+            }
+
+            return Task.FromResult(new IpcResponse(Ok: false, ExitCode: 1, Message: $"Unknown IPC command '{message.Command}'."));
+        });
+
+        int exitCode = await shellHost.RunAsync(configResult, logger, shutdownCts.Token).ConfigureAwait(false);
+        await coordinator.StopServerAsync().ConfigureAwait(false);
+        return exitCode;
+    }
+}

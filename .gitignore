@@ -2,3 +2,12 @@ runtime/*
 !runtime/.gitkeep
 
 etc/config.json
+
+# .NET / C# build outputs
+bin/
+obj/
+publish/
+TestResults/
+.vs/
+*.user
+

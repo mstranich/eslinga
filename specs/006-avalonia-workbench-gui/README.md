@@ -21,7 +21,7 @@ updated_at: 2026-11-28T16:06:33.174636500Z
 
 ## Overview
 
-Implementar la ventana principal completa en Avalonia UI con estética plana, limpia y orientada a teclado inspirada en **Sidekick Docker**, accesible desde el flyout de `005-avalonia-tray-and-flyout-shell` para operar contenedores, inspeccionar logs en vivo, controlar puertos LAN TCP/UDP, ejecutar mantenimiento del entorno WSL y editar `etc/config.json`.
+Implementar la ventana principal completa de **Moor** en Avalonia UI con estética plana, limpia y orientada a teclado inspirada en **Sidekick Docker**, accesible desde el flyout de `005-avalonia-tray-and-flyout-shell` para operar contenedores, inspeccionar logs en vivo, controlar puertos LAN TCP/UDP, ejecutar mantenimiento del entorno WSL y editar `etc/config.json`.
 
 Depende de `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client`, `004-native-lan-port-proxy-and-firewall` y `005-avalonia-tray-and-flyout-shell`.
 
@@ -40,7 +40,7 @@ Depende de `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client`,
    - Acciones directas sobre el contenedor seleccionado (`Start`, `Stop`, `Restart`, `Pause`, `Remove` con confirmación, abrir URL en navegador des-elevado).
 
 2. **Pestaña `Puertos LAN`:**
-   - Tabla en vivo alimentada por `004-native-lan-port-proxy-and-firewall` con contenedor origen, puerto interno, puerto externo, protocolo (**TCP / UDP**), dirección de escucha LAN, regla de Windows Firewall (`bwd LAN: ...`) y estado del listener.
+   - Tabla en vivo alimentada por `004-native-lan-port-proxy-and-firewall` con contenedor origen, puerto interno, puerto externo, protocolo (**TCP / UDP**), dirección de escucha LAN, regla de Windows Firewall (`<ruleNamePrefix>: ...`) y estado del listener.
    - Acciones globales y por fila: `Resincronizar`, `Limpiar reglas`, `Abrir en navegador` (para puertos HTTP) y `Copiar dirección LAN`.
 
 3. **Pestaña `Motor y Mantenimiento`:**

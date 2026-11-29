@@ -17,7 +17,7 @@ updated_at: 2026-11-28T16:06:32.966520400Z
 
 ## Overview
 
-Implementar en `Bwd.Core` un cliente nativo de la Docker Engine API sobre mTLS (`https://127.0.0.1:<tlsPort>`) para eliminar la dependencia de invocar `docker.exe` repetidamente desde scripts y habilitar capacidades en tiempo real que PowerShell no resolvía bien: estado global propio del motor, streaming continuo de eventos, métricas de contenedores y visor de logs multiplexados.
+Implementar en `Moor.Core` un cliente nativo de la Docker Engine API sobre mTLS (`https://127.0.0.1:<tlsPort>`) para eliminar la dependencia de invocar `docker.exe` repetidamente desde scripts y habilitar capacidades en tiempo real que PowerShell no resolvía bien: estado global propio del motor, streaming continuo de eventos, métricas de contenedores y visor de logs multiplexados.
 
 Depende de `001-csharp-core-config-and-packaging` para la configuración de puerto/certificados, la serialización AOT-safe y el logging.
 

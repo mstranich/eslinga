@@ -17,7 +17,7 @@ updated_at: 2026-11-28T16:06:32.894442Z
 
 ## Overview
 
-Reemplazar los scripts `install.ps1`, `start.ps1`, `stop.ps1`, `restart.ps1`, `enable.ps1`, `disable.ps1`, `update.ps1` y `uninstall.ps1` por servicios tipados en `Bwd.Core`, manteniendo paridad funcional completa con el comportamiento documentado en el manual de usuario y el diseño funcional actual.
+Reemplazar los scripts `install.ps1`, `start.ps1`, `stop.ps1`, `restart.ps1`, `enable.ps1`, `disable.ps1`, `update.ps1` y `uninstall.ps1` por servicios tipados en `Moor.Core` (`moor.exe`), manteniendo paridad funcional completa con el comportamiento documentado en el manual de usuario y compatibilidad con instalaciones existentes (`bare-docker`, `etc/config.json`).
 
 Construye sobre `001-csharp-core-config-and-packaging` utilizando su configuración compatible, ejecutor de procesos, logging y modelo UAC en sesión de usuario.
 
@@ -50,7 +50,7 @@ Cada flujo expone un servicio asíncrono con reporte de progreso (`IProgress<Ope
 
 ## Plan
 
-- [ ] Implementar `WslManager` y `VhdxManager` en `Bwd.Core` (estado de distro, import/export, attach/mount, verificación de etiqueta ext4).
+- [ ] Implementar `WslManager` y `VhdxManager` en `Moor.Core` (estado de distro, import/export, attach/mount, verificación de etiqueta ext4).
 - [ ] Implementar `CertificateService` nativo en C# para CA, certificado servidor y certificados cliente en `runtime/certs/client`.
 - [ ] Portar `InstallService` con progreso por etapas, verificación SHA256 de Alpine y manejo de reinicio pendiente (`3010`).
 - [ ] Portar `LifecycleService` (`Start`, `Stop`, `Restart`) con cálculo de `host-gateway-ips` y validación estricta de montaje de `data.vhdx`.
