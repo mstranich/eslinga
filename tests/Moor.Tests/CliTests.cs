@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Moor.App;
+using Moor.Core.Configuration;
+using Moor.Core.Engine;
+using Moor.Core.Logging;
 using Xunit;
 
 namespace Moor.Tests;
@@ -103,7 +106,7 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
-    public void Dispatcher_PendingEngineCommand_LogsWarningAndReturnsExitCode2()
+    public void Dispatcher_PendingExposeCommand_LogsWarningAndReturnsExitCode2()
     {
         string configPath = Path.Combine(_tempRoot, "etc", "config.json");
         File.WriteAllText(configPath, """{ "distributionName": "bare-docker" }""");
@@ -112,10 +115,127 @@ public sealed class CliTests : IDisposable
         using StringWriter stderr = new();
         CliDispatcher dispatcher = new(stdout: stdout, stderr: stderr, workspaceBaseOverride: _tempRoot);
 
-        int exitCode = dispatcher.Execute(["start", "--config", configPath, "--non-interactive"]);
+        int exitCode = dispatcher.Execute(["expose", "--config", configPath, "--clear"]);
 
         Assert.Equal(2, exitCode);
-        Assert.Contains("specs 002-004", stderr.ToString());
-        Assert.True(File.Exists(Path.Combine(_tempRoot, "runtime", "logs", "start.log")));
+        Assert.Contains("spec 004", stderr.ToString());
+        Assert.True(File.Exists(Path.Combine(_tempRoot, "runtime", "logs", "expose.log")));
+    }
+
+    [Fact]
+    public void Dispatcher_InstallReturning3010_PropagatesExitCode3010()
+    {
+        string configPath = Path.Combine(_tempRoot, "etc", "config.json");
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+
+        StubEngineServiceSet stub = new()
+        {
+            InstallResultToReturn = new InstallResult(false, 3010, "Reboot required", RestartRequired: true)
+        };
+
+        CliDispatcher dispatcher = new(
+            stdout: stdout,
+            stderr: stderr,
+            workspaceBaseOverride: _tempRoot,
+            serviceFactory: _ => stub.CreateSet());
+
+        int exitCode = dispatcher.Execute(["install", "--config", configPath, "--non-interactive"]);
+
+        Assert.Equal(3010, exitCode);
+        Assert.Contains("Reboot required", stderr.ToString());
+    }
+
+    [Theory]
+    [InlineData(new[] { "start", "-NonInteractive" }, "start")]
+    [InlineData(new[] { "stop", "--force" }, "stop")]
+    [InlineData(new[] { "restart", "-Force" }, "restart")]
+    [InlineData(new[] { "enable" }, "enable")]
+    [InlineData(new[] { "disable" }, "disable")]
+    [InlineData(new[] { "update", "--skip-backup" }, "update")]
+    [InlineData(new[] { "uninstall", "--delete-docker-data", "--remove-configuration" }, "uninstall")]
+    public void Dispatcher_EngineAndMaintenanceCommands_DispatchCorrectly(string[] commandArgs, string expectedAction)
+    {
+        string configPath = Path.Combine(_tempRoot, "etc", "config.json");
+        File.WriteAllText(configPath, """{ "distributionName": "bare-docker" }""");
+
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        StubEngineServiceSet stub = new();
+
+        CliDispatcher dispatcher = new(
+            stdout: stdout,
+            stderr: stderr,
+            workspaceBaseOverride: _tempRoot,
+            serviceFactory: _ => stub.CreateSet());
+
+        string[] fullArgs = [.. commandArgs, "--config", configPath];
+        int exitCode = dispatcher.Execute(fullArgs);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, stderr.ToString());
+        Assert.Contains(expectedAction, stub.ExecutedActions);
+    }
+
+    private sealed class StubEngineServiceSet : IInstallService, ILifecycleService, IScheduledTaskService, IMaintenanceService
+    {
+        public List<string> ExecutedActions { get; } = [];
+        public InstallResult InstallResultToReturn { get; init; } = new(true, 0, "Installed");
+
+        public EngineServiceSet CreateSet() => new(this, this, this, this);
+
+        public Task<InstallResult> InstallAsync(ConfigLocations locations, InstallOptions? options = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("install");
+            return Task.FromResult(InstallResultToReturn);
+        }
+
+        public Task<StartResult> StartAsync(ConfigLoadResult configResult, StartOptions? options = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("start");
+            return Task.FromResult(new StartResult(true, "Started", "192.168.1.10"));
+        }
+
+        public Task<StopResult> StopAsync(ConfigLoadResult configResult, StopOptions? options = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("stop");
+            return Task.FromResult(new StopResult(true, "Stopped"));
+        }
+
+        public Task<RestartResult> RestartAsync(ConfigLoadResult configResult, RestartOptions? options = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("restart");
+            return Task.FromResult(new RestartResult(true, "Restarted"));
+        }
+
+        public Task<ScheduledTaskState> GetTaskStateAsync(string taskName, CancellationToken cancellationToken = default)
+            => Task.FromResult(ScheduledTaskState.Enabled);
+
+        public Task<ScheduledTaskActionResult> EnableAsync(ConfigLoadResult configResult, string? executablePath = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("enable");
+            return Task.FromResult(new ScheduledTaskActionResult(true, "Enabled", ScheduledTaskState.NotRegistered, ScheduledTaskState.Enabled, false));
+        }
+
+        public Task<ScheduledTaskActionResult> DisableAsync(ConfigLoadResult configResult, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("disable");
+            return Task.FromResult(new ScheduledTaskActionResult(true, "Disabled", ScheduledTaskState.Enabled, ScheduledTaskState.Disabled, false));
+        }
+
+        public Task UnregisterTaskAsync(string taskName, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task<UpdateResult> UpdateAsync(ConfigLoadResult configResult, UpdateOptions? options = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("update");
+            return Task.FromResult(new UpdateResult(true, "Updated"));
+        }
+
+        public Task<UninstallResult> UninstallAsync(ConfigLoadResult configResult, UninstallOptions? options = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            ExecutedActions.Add("uninstall");
+            return Task.FromResult(new UninstallResult(true, "Uninstalled"));
+        }
     }
 }

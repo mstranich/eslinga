@@ -13,7 +13,7 @@ internal static class Program
         {
             ConsoleHost.TryAttachParentConsole();
             CliDispatcher dispatcher = new();
-            return dispatcher.Execute(args);
+            return await dispatcher.ExecuteAsync(args).ConfigureAwait(false);
         }
 
         return await RunGuiModeAsync().ConfigureAwait(false);

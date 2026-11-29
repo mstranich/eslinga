@@ -1,37 +1,57 @@
 using System.Reflection;
 using System.Text.Json;
 using Moor.Core.Configuration;
+using Moor.Core.Engine;
 using Moor.Core.Logging;
+using Moor.Core.Processes;
 using Moor.Core.Security;
 
 namespace Moor.App;
 
+public sealed record EngineServiceSet(
+    IInstallService Install,
+    ILifecycleService Lifecycle,
+    IScheduledTaskService ScheduledTask,
+    IMaintenanceService Maintenance);
+
 /// <summary>
-/// Dispatches parsed CLI commands against core configuration, logging, and elevation services.
+/// Dispatches parsed CLI commands against core configuration, engine lifecycle, maintenance, and elevation services.
 /// </summary>
 public sealed class CliDispatcher
 {
     private readonly ConfigStore _configStore;
     private readonly IElevationService _elevationService;
+    private readonly IProcessRunner _processRunner;
     private readonly TextWriter _stdout;
     private readonly TextWriter _stderr;
+    private readonly TextReader? _stdin;
     private readonly string? _workspaceBaseOverride;
+    private readonly Func<IMoorLogger?, EngineServiceSet> _serviceFactory;
 
     public CliDispatcher(
         ConfigStore? configStore = null,
         IElevationService? elevationService = null,
         TextWriter? stdout = null,
         TextWriter? stderr = null,
-        string? workspaceBaseOverride = null)
+        string? workspaceBaseOverride = null,
+        IProcessRunner? processRunner = null,
+        Func<IMoorLogger?, EngineServiceSet>? serviceFactory = null,
+        TextReader? stdin = null)
     {
         _configStore = configStore ?? new ConfigStore();
         _elevationService = elevationService ?? new ElevationService();
+        _processRunner = processRunner ?? new ProcessRunner();
         _stdout = stdout ?? Console.Out;
         _stderr = stderr ?? Console.Error;
+        _stdin = stdin;
         _workspaceBaseOverride = workspaceBaseOverride;
+        _serviceFactory = serviceFactory ?? CreateDefaultServices;
     }
 
     public int Execute(string[] args)
+        => ExecuteAsync(args).GetAwaiter().GetResult();
+
+    public async Task<int> ExecuteAsync(string[] args, CancellationToken cancellationToken = default)
     {
         CliParseResult parsed = CliParser.Parse(args);
         switch (parsed.Mode)
@@ -49,7 +69,7 @@ public sealed class CliDispatcher
                 return 1;
 
             case CliMode.Command:
-                return ExecuteCommand(parsed);
+                return await ExecuteCommandAsync(parsed, cancellationToken).ConfigureAwait(false);
 
             case CliMode.Gui:
             default:
@@ -58,7 +78,7 @@ public sealed class CliDispatcher
         }
     }
 
-    private int ExecuteCommand(CliParseResult parsed)
+    private async Task<int> ExecuteCommandAsync(CliParseResult parsed, CancellationToken cancellationToken)
     {
         string command = parsed.Command!;
         ConfigLocations locations = PathResolver.ResolveConfigLocations(parsed.Options.ConfigPath, _workspaceBaseOverride);
@@ -68,39 +88,283 @@ public sealed class CliDispatcher
             return ExecuteStatus(locations, parsed.Options.Json);
         }
 
-        // Validate config when present (or required for non-install commands) so early config issues fail cleanly.
-        ConfigLoadResult? loadedConfig = null;
-        if (command != "install" || File.Exists(locations.ConfigPath))
+        if (command == "expose")
         {
-            try
-            {
-                loadedConfig = command == "install"
-                    ? _configStore.LoadOrDefault(locations.ConfigPath, locations.DefaultConfigPath)
-                    : _configStore.LoadRequired(locations.ConfigPath, locations.DefaultConfigPath);
-            }
-            catch (Exception ex) when (ex is ConfigNotFoundException or ConfigValidationException or JsonException)
-            {
-                _stderr.WriteLine($"ERROR: {ex.Message}");
-                return 1;
-            }
+            return HandlePendingExpose(locations);
         }
 
-        if (loadedConfig is not null)
+        ConfigLoadResult loadedConfig;
+        try
         {
-            LogChannel channel = command switch
-            {
-                "start" or "stop" or "restart" => LogChannel.Start,
-                "expose" => LogChannel.Expose,
-                _ => LogChannel.App
-            };
-
-            using MoorLogger logger = new([new RotatingFileLogSink(loadedConfig.Paths.Logs)]);
-            logger.Warning(channel, "cli", $"Command '{command}' is pending native engine migration (see specs 002-004).");
+            loadedConfig = command is "install" or "uninstall"
+                ? _configStore.LoadOrDefault(locations.ConfigPath, locations.DefaultConfigPath)
+                : _configStore.LoadRequired(locations.ConfigPath, locations.DefaultConfigPath);
         }
+        catch (Exception ex) when (ex is ConfigNotFoundException or ConfigValidationException or JsonException or IOException)
+        {
+            _stderr.WriteLine($"ERROR: {ex.Message}");
+            return 1;
+        }
+
+        using MoorLogger logger = new([new RotatingFileLogSink(loadedConfig.Paths.Logs)]);
+        EngineServiceSet services = _serviceFactory(logger);
+        SyncProgress progress = new(update => _stdout.WriteLine(update.Message));
+
+        return command switch
+        {
+            "install" => await RunInstallAsync(services.Install, locations, parsed.Options, progress, cancellationToken).ConfigureAwait(false),
+            "start" => await RunStartAsync(services.Lifecycle, loadedConfig, parsed.Options, progress, cancellationToken).ConfigureAwait(false),
+            "stop" => await RunStopAsync(services.Lifecycle, loadedConfig, parsed.Options, progress, cancellationToken).ConfigureAwait(false),
+            "restart" => await RunRestartAsync(services.Lifecycle, loadedConfig, parsed.Options, progress, cancellationToken).ConfigureAwait(false),
+            "enable" => await RunEnableAsync(services.ScheduledTask, loadedConfig, progress, cancellationToken).ConfigureAwait(false),
+            "disable" => await RunDisableAsync(services.ScheduledTask, loadedConfig, progress, cancellationToken).ConfigureAwait(false),
+            "update" => await RunUpdateAsync(services.Maintenance, loadedConfig, parsed.Options, progress, cancellationToken).ConfigureAwait(false),
+            "uninstall" => await RunUninstallAsync(services.Maintenance, loadedConfig, parsed.Options, progress, cancellationToken).ConfigureAwait(false),
+            _ => 1
+        };
+    }
+
+    private async Task<int> RunInstallAsync(
+        IInstallService installService,
+        ConfigLocations locations,
+        CliOptions options,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        Func<string, string?>? promptVhdx = !options.NonInteractive && CanReadInteractiveInput()
+            ? defaultPath =>
+            {
+                _stdout.Write($"Data VHDX path [{defaultPath}]: ");
+                return ReadInputLine();
+            }
+            : null;
+
+        InstallResult result = await installService.InstallAsync(
+            locations,
+            new InstallOptions(options.DataVhdxPath, options.NonInteractive, promptVhdx),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (result.RestartRequired)
+        {
+            _stderr.WriteLine($"WARNING: {result.Message}");
+            return result.ExitCode;
+        }
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return result.ExitCode != 0 ? result.ExitCode : 1;
+        }
+
+        _stdout.WriteLine(result.Message);
+        return 0;
+    }
+
+    private async Task<int> RunStartAsync(
+        ILifecycleService lifecycle,
+        ConfigLoadResult config,
+        CliOptions options,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        StartResult result = await lifecycle.StartAsync(
+            config,
+            new StartOptions(options.NonInteractive),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return 1;
+        }
+
+        _stdout.WriteLine(result.Message);
+        return 0;
+    }
+
+    private async Task<int> RunStopAsync(
+        ILifecycleService lifecycle,
+        ConfigLoadResult config,
+        CliOptions options,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        StopResult result = await lifecycle.StopAsync(
+            config,
+            new StopOptions(options.Force),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return 1;
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunRestartAsync(
+        ILifecycleService lifecycle,
+        ConfigLoadResult config,
+        CliOptions options,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        RestartResult result = await lifecycle.RestartAsync(
+            config,
+            new RestartOptions(options.Force),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return 1;
+        }
+
+        _stdout.WriteLine(result.Message);
+        return 0;
+    }
+
+    private async Task<int> RunEnableAsync(
+        IScheduledTaskService scheduledTask,
+        ConfigLoadResult config,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        ScheduledTaskActionResult result = await scheduledTask.EnableAsync(
+            config,
+            executablePath: null,
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return 1;
+        }
+
+        _stdout.WriteLine(result.EngineRunning
+            ? "Docker Engine is already running."
+            : "Docker Engine remains stopped. Start it manually with 'moor start'.");
+        return 0;
+    }
+
+    private async Task<int> RunDisableAsync(
+        IScheduledTaskService scheduledTask,
+        ConfigLoadResult config,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        ScheduledTaskActionResult result = await scheduledTask.DisableAsync(
+            config,
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return 1;
+        }
+
+        if (result.EngineRunning)
+        {
+            _stdout.WriteLine("WARNING: Docker Engine is still running. Use 'moor stop' to stop the Engine.");
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunUpdateAsync(
+        IMaintenanceService maintenance,
+        ConfigLoadResult config,
+        CliOptions options,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        UpdateResult result = await maintenance.UpdateAsync(
+            config,
+            new UpdateOptions(options.SkipBackup),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return 1;
+        }
+
+        return 0;
+    }
+
+    private async Task<int> RunUninstallAsync(
+        IMaintenanceService maintenance,
+        ConfigLoadResult config,
+        CliOptions options,
+        IProgress<OperationProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        Func<string, bool>? confirmDelete = !options.DeleteDockerData && !options.NonInteractive && CanReadInteractiveInput()
+            ? vhdxPath =>
+            {
+                while (true)
+                {
+                    _stdout.Write($"Permanently delete the data VHDX '{vhdxPath}'? [y/N]: ");
+                    string answer = (ReadInputLine() ?? string.Empty).Trim().ToUpperInvariant();
+                    if (answer is "Y" or "YES")
+                    {
+                        return true;
+                    }
+
+                    if (answer is "" or "N" or "NO")
+                    {
+                        return false;
+                    }
+                }
+            }
+            : null;
+
+        UninstallResult result = await maintenance.UninstallAsync(
+            config,
+            new UninstallOptions(
+                DeleteDockerData: options.DeleteDockerData,
+                RemoveConfiguration: options.RemoveConfiguration,
+                NonInteractive: options.NonInteractive,
+                ConfirmDeleteDockerData: confirmDelete),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Succeeded)
+        {
+            _stderr.WriteLine($"ERROR: {result.Message}");
+            return 1;
+        }
+
+        return 0;
+    }
+
+    private int HandlePendingExpose(ConfigLocations locations)
+    {
+        ConfigLoadResult loadedConfig;
+        try
+        {
+            loadedConfig = _configStore.LoadRequired(locations.ConfigPath, locations.DefaultConfigPath);
+        }
+        catch (Exception ex) when (ex is ConfigNotFoundException or ConfigValidationException or JsonException or IOException)
+        {
+            _stderr.WriteLine($"ERROR: {ex.Message}");
+            return 1;
+        }
+
+        using MoorLogger logger = new([new RotatingFileLogSink(loadedConfig.Paths.Logs)]);
+        logger.Warning(LogChannel.Expose, "cli", "Command 'expose' is pending native LAN proxy migration (see spec 004).");
 
         _stderr.WriteLine(
-            $"Command '{command}' is recognized, but native engine/network implementation is scheduled for specs 002-004. " +
-            $"Use '.\\bwd.ps1 {command}' in the meantime.");
+            "Command 'expose' is recognized, but native LAN proxy implementation is scheduled for spec 004. " +
+            "Use '.\\bwd.ps1 expose' in the meantime.");
         return 2;
     }
 
@@ -174,6 +438,29 @@ public sealed class CliDispatcher
         return 0;
     }
 
+    private EngineServiceSet CreateDefaultServices(IMoorLogger? logger)
+    {
+        WslManager wsl = new(_processRunner);
+        VhdxManager vhdx = new(wsl, _processRunner);
+        CertificateService certificates = new(wsl, _processRunner, _elevationService);
+        HostNetworkResolver networkResolver = new(wsl);
+        EnvironmentVariableService environmentService = new();
+        DefensiveLanExposureBridge lanExposure = new(_processRunner);
+        ScheduledTaskService scheduledTask = new(_processRunner, wsl, _elevationService, logger);
+        LifecycleService lifecycle = new(wsl, vhdx, networkResolver, environmentService, lanExposure, _processRunner, logger);
+        HttpAlpineReleaseClient alpineClient = new();
+        InstallService install = new(_configStore, wsl, vhdx, certificates, environmentService, scheduledTask, lifecycle, alpineClient, _processRunner, _elevationService, logger);
+        MaintenanceService maintenance = new(wsl, vhdx, lifecycle, scheduledTask, lanExposure, environmentService, logger);
+
+        return new EngineServiceSet(install, lifecycle, scheduledTask, maintenance);
+    }
+
+    private bool CanReadInteractiveInput()
+        => _stdin is not null || !Console.IsInputRedirected;
+
+    private string? ReadInputLine()
+        => _stdin is not null ? _stdin.ReadLine() : Console.ReadLine();
+
     private static string GetAppVersion()
     {
         AssemblyInformationalVersionAttribute? info = typeof(CliDispatcher).Assembly
@@ -185,5 +472,10 @@ public sealed class CliDispatcher
         }
 
         return typeof(CliDispatcher).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+    }
+
+    private sealed class SyncProgress(Action<OperationProgress> handler) : IProgress<OperationProgress>
+    {
+        public void Report(OperationProgress value) => handler(value);
     }
 }

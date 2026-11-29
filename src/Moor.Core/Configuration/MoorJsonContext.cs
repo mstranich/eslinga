@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Moor.Core.Engine;
 using Moor.Core.Ipc;
 using Moor.Core.Logging;
 
@@ -15,6 +16,7 @@ namespace Moor.Core.Configuration;
     ReadCommentHandling = JsonCommentHandling.Skip,
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(MoorConfig))]
+[JsonSerializable(typeof(DockerDaemonConfig))]
 [JsonSerializable(typeof(IpcMessage))]
 [JsonSerializable(typeof(IpcResponse))]
 [JsonSerializable(typeof(LogEntry))]

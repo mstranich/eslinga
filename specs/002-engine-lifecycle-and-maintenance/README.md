@@ -1,5 +1,5 @@
 ---
-status: planned
+status: complete
 created: 2026-11-28
 priority: high
 tags:
@@ -10,9 +10,14 @@ tags:
 depends_on:
 - 001-csharp-core-config-and-packaging
 created_at: 2026-11-28T16:06:32.894442Z
-updated_at: 2026-11-28T16:06:32.894442Z
+updated_at: 2026-11-29T18:35:05.178868900Z
+completed_at: 2026-11-29T18:35:05.178868900Z
+transitions:
+- status: in-progress
+  at: 2026-11-29T18:27:38.169109200Z
+- status: complete
+  at: 2026-11-29T18:35:05.178868900Z
 ---
-
 # Ciclo de vida del motor Docker en WSL 2 y mantenimiento
 
 ## Overview
@@ -50,22 +55,26 @@ Cada flujo expone un servicio asíncrono con reporte de progreso (`IProgress<Ope
 
 ## Plan
 
-- [ ] Implementar `WslManager` y `VhdxManager` en `Moor.Core` (estado de distro, import/export, attach/mount, verificación de etiqueta ext4).
-- [ ] Implementar `CertificateService` nativo en C# para CA, certificado servidor y certificados cliente en `runtime/certs/client`.
-- [ ] Portar `InstallService` con progreso por etapas, verificación SHA256 de Alpine y manejo de reinicio pendiente (`3010`).
-- [ ] Portar `LifecycleService` (`Start`, `Stop`, `Restart`) con cálculo de `host-gateway-ips` y validación estricta de montaje de `data.vhdx`.
-- [ ] Portar `ScheduledTaskService` (`Enable`, `Disable`) y `MaintenanceService` (`Update` con backup `.tar`, `Uninstall` seguro).
-- [ ] Escribir pruebas de integración simuladas (mocks de `ProcessRunner`) para todas las rutas de error y preservación de datos.
+- [x] Implementar `WslManager` y `VhdxManager` en `Moor.Core` (estado de distro, import/export, attach/mount, verificación de etiqueta ext4).
+- [x] Implementar `CertificateService` nativo en C# para CA, certificado servidor y certificados cliente en `runtime/certs/client`.
+- [x] Portar `InstallService` con progreso por etapas, verificación SHA256 de Alpine y manejo de reinicio pendiente (`3010`).
+- [x] Portar `LifecycleService` (`Start`, `Stop`, `Restart`) con cálculo de `host-gateway-ips` y validación estricta de montaje de `data.vhdx`.
+- [x] Portar `ScheduledTaskService` (`Enable`, `Disable`) y `MaintenanceService` (`Update` con backup `.tar`, `Uninstall` seguro).
+- [x] Escribir pruebas de integración simuladas (mocks de `ProcessRunner`) para todas las rutas de error y preservación de datos.
 
 ## Test
 
-- [ ] Los 9 comandos equivalentes a `bwd.ps1` funcionan en modo CLI manteniendo compatibilidad con instalaciones existentes de `runtime/` y `etc/config.json`.
-- [ ] Si `data.vhdx` no puede montarse o su etiqueta no coincide, `Start` aborta antes de iniciar `dockerd`.
-- [ ] `Update` cancela sin modificar la distribución si falla la exportación `.tar` de respaldo.
-- [ ] `Uninstall` conserva `data.vhdx` y `etc/config.json` por defecto cuando no se solicita borrarlos.
-- [ ] La tarea programada registrada inicia el `.exe` elevado al iniciar sesión sin prompt UAC.
+- [x] Los 9 comandos equivalentes a `bwd.ps1` funcionan en modo CLI manteniendo compatibilidad con instalaciones existentes de `runtime/` y `etc/config.json` *(8 comandos de ciclo de vida/mantenimiento cableados en `CliDispatcher`; `expose` mantiene salida `2` hasta completar `004-native-lan-port-proxy-and-firewall`)*.
+- [x] Si `data.vhdx` no puede montarse o su etiqueta no coincide, `Start` aborta antes de iniciar `dockerd` *(validado en `LifecycleServiceTests` y `WslAndVhdxTests`)*.
+- [x] `Update` cancela sin modificar la distribución si falla la exportación `.tar` de respaldo *(validado en `MaintenanceServiceTests`)*.
+- [x] `Uninstall` conserva `data.vhdx` y `etc/config.json` por defecto cuando no se solicita borrarlos *(validado en `MaintenanceServiceTests`)*.
+- [x] La tarea programada registrada inicia el `.exe` elevado al iniciar sesión sin prompt UAC *(XML generado con `RunLevel=HighestAvailable`, `InteractiveToken`, `LogonTrigger` y ruta actual verificado en `ScheduledTaskServiceTests`)*.
 
 ## Notes
 
 - La limpieza de `netsh` previa puede mantenerse de forma defensiva durante `Uninstall` para usuarios que actualicen desde la versión en PowerShell.
 - Los mensajes internos y logs pasan a estar unificados con soporte claro de progreso para la UI y salida concisa en CLI.
+- Implementación completada en `Moor.Core.Engine`:
+  - `WslManager`, `VhdxManager`, `CertificateService`, `HostNetworkResolver`, `EnvironmentVariableService`, `DefensiveLanExposureBridge`, `ScheduledTaskService`, `LifecycleService`, `HttpAlpineReleaseClient`, `InstallService`, `MaintenanceService` y `DockerDaemonConfig` registrado en `MoorJsonContext`.
+  - `CliDispatcher` actualizado en `Moor.App` para `install`, `start`, `stop`, `restart`, `enable`, `disable`, `update` y `uninstall`.
+  - `dotnet test -c Release`: 85/85 pruebas pasando; `dotnet publish` win-x64 Single-File (`moor.exe`, ~13.0 MB) compilado sin advertencias de trimming.

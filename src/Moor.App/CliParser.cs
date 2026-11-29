@@ -51,7 +51,7 @@ public static class CliParser
     private static readonly Dictionary<string, HashSet<string>> AllowedFlagsByCommand = new(StringComparer.OrdinalIgnoreCase)
     {
         ["install"] = new(StringComparer.OrdinalIgnoreCase) { "data-vhdx-path", "non-interactive" },
-        ["uninstall"] = new(StringComparer.OrdinalIgnoreCase) { "delete-docker-data", "remove-configuration" },
+        ["uninstall"] = new(StringComparer.OrdinalIgnoreCase) { "delete-docker-data", "remove-configuration", "non-interactive" },
         ["start"] = new(StringComparer.OrdinalIgnoreCase) { "non-interactive" },
         ["update"] = new(StringComparer.OrdinalIgnoreCase) { "skip-backup" },
         ["enable"] = new(StringComparer.OrdinalIgnoreCase),
@@ -249,7 +249,7 @@ public static class CliParser
 
         Command options:
           install:   --data-vhdx-path <path> (-DataVhdxPath), --non-interactive (-NonInteractive)
-          uninstall: --delete-docker-data (-DeleteDockerData), --remove-configuration (-RemoveConfiguration)
+          uninstall: --delete-docker-data (-DeleteDockerData), --remove-configuration (-RemoveConfiguration), --non-interactive (-NonInteractive)
           start:     --non-interactive (-NonInteractive)
           update:    --skip-backup (-SkipBackup)
           stop:      --force (-Force)
