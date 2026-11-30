@@ -1,3 +1,4 @@
+using System.Security;
 using System.Security.Principal;
 
 namespace Eslinga.Core.Security;
@@ -127,13 +128,16 @@ public sealed class ElevationService : IElevationService
             }
 
             using WindowsIdentity identity = new(hToken);
-            WindowsPrincipal principal = new(identity);
             string? sid = identity.User?.Value;
             return new UserIdentityInfo(
                 AccountName: identity.Name,
                 Sid: sid,
-                IsElevated: principal.IsInRole(WindowsBuiltInRole.Administrator),
+                IsElevated: false,
                 IsLocalSystem: string.Equals(sid, "S-1-5-18", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException)
+        {
+            return null;
         }
         finally
         {
