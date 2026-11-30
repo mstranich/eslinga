@@ -4,6 +4,7 @@ using Eslinga.Core.Configuration;
 using Eslinga.Core.Docker;
 using Eslinga.Core.Engine;
 using Eslinga.Core.Logging;
+using Eslinga.Core.Networking;
 using Xunit;
 
 namespace Eslinga.Tests;
@@ -153,20 +154,152 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
-    public void Dispatcher_PendingExposeCommand_LogsWarningAndReturnsExitCode2()
+    public async Task Dispatcher_ExposeClear_RemovesManagedExposureAndLogs()
     {
         string configPath = Path.Combine(_tempRoot, "etc", "config.json");
-        File.WriteAllText(configPath, """{ "distributionName": "bare-docker" }""");
+        await File.WriteAllTextAsync(configPath, """{ "distributionName": "bare-docker" }""");
 
         using StringWriter stdout = new();
         using StringWriter stderr = new();
-        CliDispatcher dispatcher = new(stdout: stdout, stderr: stderr, workspaceBaseOverride: _tempRoot);
+        StubLegacyLanCleanup cleanup = new(["8080/tcp", "51413/udp"]);
+        CliDispatcher dispatcher = new(
+            stdout: stdout,
+            stderr: stderr,
+            workspaceBaseOverride: _tempRoot,
+            legacyCleanupFactory: _ => cleanup);
 
-        int exitCode = dispatcher.Execute(["expose", "--config", configPath, "--clear"]);
+        int exitCode = await dispatcher.ExecuteAsync(["expose", "--config", configPath, "--clear"]);
 
-        Assert.Equal(2, exitCode);
-        Assert.Contains("spec 004", stderr.ToString());
+        Assert.Equal(0, exitCode);
+        Assert.Equal(1, cleanup.Calls);
+        Assert.Contains("8080/tcp, 51413/udp", stdout.ToString());
+        Assert.Equal(string.Empty, stderr.ToString());
         Assert.True(File.Exists(Path.Combine(_tempRoot, "runtime", "logs", "expose.log")));
+    }
+
+    [Fact]
+    public async Task Dispatcher_ExposeWhenDisabled_CleansResidualsAndReturnsZero()
+    {
+        string configPath = Path.Combine(_tempRoot, "etc", "config.json");
+        await File.WriteAllTextAsync(configPath, """
+            {
+              "distributionName": "bare-docker",
+              "lanExposure": { "enabled": false }
+            }
+            """);
+
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        StubLegacyLanCleanup cleanup = new([]);
+        CliDispatcher dispatcher = new(
+            stdout: stdout,
+            stderr: stderr,
+            workspaceBaseOverride: _tempRoot,
+            legacyCleanupFactory: _ => cleanup);
+
+        int exitCode = await dispatcher.ExecuteAsync(["expose", "--config", configPath]);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(1, cleanup.Calls);
+        Assert.Contains("disabled", stdout.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Dispatcher_ExposeWhenDockerUnavailable_ReturnsExitCode1()
+    {
+        string configPath = Path.Combine(_tempRoot, "etc", "config.json");
+        await File.WriteAllTextAsync(configPath, """{ "distributionName": "bare-docker" }""");
+
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        CliDispatcher dispatcher = new(
+            stdout: stdout,
+            stderr: stderr,
+            workspaceBaseOverride: _tempRoot,
+            dockerClientFactory: _ => new StubDockerApiClient(new DockerEngineStatus(
+                IsAvailable: false,
+                ErrorMessage: "down",
+                Latency: TimeSpan.Zero,
+                DockerVersion: null,
+                ApiVersion: null,
+                KernelVersion: null,
+                OperatingSystem: null,
+                Architecture: null,
+                ContainersTotal: 0,
+                ContainersRunning: 0,
+                ContainersPaused: 0,
+                ContainersStopped: 0,
+                ImagesCount: 0,
+                CpuCount: 0,
+                MemoryTotalBytes: 0,
+                DockerRootDir: null,
+                CheckedAt: DateTimeOffset.UtcNow)));
+
+        int exitCode = await dispatcher.ExecuteAsync(["expose", "--config", configPath]);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("not running", stderr.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Dispatcher_ExposeRunning_StartsAndStopsCleanlyOnCancellation()
+    {
+        string configPath = Path.Combine(_tempRoot, "etc", "config.json");
+        await File.WriteAllTextAsync(configPath, """{ "distributionName": "bare-docker" }""");
+
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        StubLanCoordinator coordinator = new(new LanExposureSnapshot(
+            IsRunning: true,
+            IsEnabled: true,
+            ListenAddress: "192.168.1.50",
+            LastReconciledAt: DateTimeOffset.UtcNow,
+            Bindings:
+            [
+                new LanPortBindingState(
+                    new LanPortKey(51413, LanProtocol.Udp),
+                    "c1",
+                    "transmission",
+                    51413,
+                    "192.168.1.50",
+                    "127.0.0.1",
+                    "bwd LAN: 51413/udp",
+                    LanPortBindingStatus.Active)
+            ]));
+
+        CliDispatcher dispatcher = new(
+            stdout: stdout,
+            stderr: stderr,
+            workspaceBaseOverride: _tempRoot,
+            dockerClientFactory: _ => new StubDockerApiClient(new DockerEngineStatus(
+                IsAvailable: true,
+                ErrorMessage: null,
+                Latency: TimeSpan.FromMilliseconds(5),
+                DockerVersion: "27.3.1",
+                ApiVersion: "1.47",
+                KernelVersion: "6.6.36",
+                OperatingSystem: "Alpine Linux",
+                Architecture: "x86_64",
+                ContainersTotal: 1,
+                ContainersRunning: 1,
+                ContainersPaused: 0,
+                ContainersStopped: 0,
+                ImagesCount: 1,
+                CpuCount: 4,
+                MemoryTotalBytes: 4294967296,
+                DockerRootDir: "/mnt/docker-data/docker",
+                CheckedAt: DateTimeOffset.UtcNow)),
+            lanCoordinatorFactory: (_, _, _) => coordinator);
+
+        using CancellationTokenSource cts = new(TimeSpan.FromMilliseconds(80));
+        int exitCode = await dispatcher.ExecuteAsync(["expose", "--config", configPath], cts.Token);
+
+        Assert.Equal(0, exitCode);
+        Assert.True(coordinator.Started);
+        Assert.True(coordinator.Stopped);
+        Assert.True(coordinator.Disposed);
+        Assert.Contains("Exposed on 192.168.1.50: 51413/udp", stdout.ToString());
+        Assert.Equal(string.Empty, stderr.ToString());
     }
 
     [Fact]
@@ -304,5 +437,54 @@ public sealed class CliTests : IDisposable
         public IAsyncEnumerable<DockerLogEntry> StreamContainerLogsAsync(string containerId, DockerLogOptions? options = null, bool? isTty = null, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public IAsyncEnumerable<DockerContainerStatsSample> StreamContainerStatsAsync(string containerId, bool stream = true, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public void Dispose() { }
+    }
+
+    private sealed class StubLegacyLanCleanup(IReadOnlyList<string> removed) : ILegacyLanCleanup
+    {
+        public int Calls { get; private set; }
+
+        public Task<IReadOnlyList<string>> CleanupAsync(
+            LanExposureConfig config,
+            bool includeAlternateKnownPrefixes = true,
+            CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromResult(removed);
+        }
+    }
+
+    private sealed class StubLanCoordinator(LanExposureSnapshot snapshot) : ILanExposureCoordinator
+    {
+        public bool Started { get; private set; }
+        public bool Stopped { get; private set; }
+        public bool Disposed { get; private set; }
+
+        public LanExposureSnapshot CurrentSnapshot { get; } = snapshot;
+        public event Action<LanExposureSnapshot>? SnapshotChanged;
+
+        public Task StartAsync(CancellationToken cancellationToken = default)
+        {
+            Started = true;
+            SnapshotChanged?.Invoke(CurrentSnapshot);
+            return Task.CompletedTask;
+        }
+
+        public Task<LanExposureSnapshot> ReconcileOnceAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(CurrentSnapshot);
+
+        public Task<IReadOnlyList<string>> ClearAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task StopAsync(CancellationToken cancellationToken = default)
+        {
+            Stopped = true;
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
     }
 }

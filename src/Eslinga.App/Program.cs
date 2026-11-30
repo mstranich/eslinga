@@ -12,8 +12,14 @@ internal static class Program
         if (args.Length > 0)
         {
             ConsoleHost.TryAttachParentConsole();
+            using CancellationTokenSource cliCts = new();
+            Console.CancelKeyPress += (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cliCts.Cancel();
+            };
             CliDispatcher dispatcher = new();
-            return await dispatcher.ExecuteAsync(args).ConfigureAwait(false);
+            return await dispatcher.ExecuteAsync(args, cliCts.Token).ConfigureAwait(false);
         }
 
         return await RunGuiModeAsync().ConfigureAwait(false);

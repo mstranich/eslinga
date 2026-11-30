@@ -4,6 +4,7 @@ using Eslinga.Core.Configuration;
 using Eslinga.Core.Docker;
 using Eslinga.Core.Engine;
 using Eslinga.Core.Logging;
+using Eslinga.Core.Networking;
 using Eslinga.Core.Processes;
 using Eslinga.Core.Security;
 
@@ -29,6 +30,8 @@ public sealed class CliDispatcher
     private readonly string? _workspaceBaseOverride;
     private readonly Func<IEslingaLogger?, EngineServiceSet> _serviceFactory;
     private readonly Func<DockerClientOptions, IDockerApiClient>? _dockerClientFactory;
+    private readonly Func<LanExposureConfig, IDockerApiClient, IEslingaLogger?, ILanExposureCoordinator>? _lanCoordinatorFactory;
+    private readonly Func<IEslingaLogger?, ILegacyLanCleanup>? _legacyCleanupFactory;
 
     public CliDispatcher(
         ConfigStore? configStore = null,
@@ -39,7 +42,9 @@ public sealed class CliDispatcher
         IProcessRunner? processRunner = null,
         Func<IEslingaLogger?, EngineServiceSet>? serviceFactory = null,
         TextReader? stdin = null,
-        Func<DockerClientOptions, IDockerApiClient>? dockerClientFactory = null)
+        Func<DockerClientOptions, IDockerApiClient>? dockerClientFactory = null,
+        Func<LanExposureConfig, IDockerApiClient, IEslingaLogger?, ILanExposureCoordinator>? lanCoordinatorFactory = null,
+        Func<IEslingaLogger?, ILegacyLanCleanup>? legacyCleanupFactory = null)
     {
         _configStore = configStore ?? new ConfigStore();
         _elevationService = elevationService ?? new ElevationService();
@@ -50,6 +55,8 @@ public sealed class CliDispatcher
         _workspaceBaseOverride = workspaceBaseOverride;
         _serviceFactory = serviceFactory ?? CreateDefaultServices;
         _dockerClientFactory = dockerClientFactory;
+        _lanCoordinatorFactory = lanCoordinatorFactory;
+        _legacyCleanupFactory = legacyCleanupFactory;
     }
 
     public int Execute(string[] args)
@@ -94,7 +101,7 @@ public sealed class CliDispatcher
 
         if (command == "expose")
         {
-            return HandlePendingExpose(locations);
+            return await ExecuteExposeAsync(locations, parsed.Options, cancellationToken).ConfigureAwait(false);
         }
 
         ConfigLoadResult loadedConfig;
@@ -350,7 +357,10 @@ public sealed class CliDispatcher
         return 0;
     }
 
-    private int HandlePendingExpose(ConfigLocations locations)
+    private async Task<int> ExecuteExposeAsync(
+        ConfigLocations locations,
+        CliOptions options,
+        CancellationToken cancellationToken)
     {
         ConfigLoadResult loadedConfig;
         try
@@ -364,12 +374,156 @@ public sealed class CliDispatcher
         }
 
         using EslingaLogger logger = new([new RotatingFileLogSink(loadedConfig.Paths.Logs)]);
-        logger.Warning(LogChannel.Expose, "cli", "Command 'expose' is pending native LAN proxy migration (see spec 004).");
+        ILegacyLanCleanup legacyCleanup = _legacyCleanupFactory is not null
+            ? _legacyCleanupFactory(logger)
+            : new LegacyLanCleanup(_processRunner, new FirewallManager(logger), logger);
 
-        _stderr.WriteLine(
-            "Command 'expose' is recognized, but native LAN proxy implementation is scheduled for spec 004. " +
-            "Use '.\\bwd.ps1 expose' in the meantime.");
-        return 2;
+        if (options.Clear)
+        {
+            IReadOnlyList<string> removed = await legacyCleanup
+                .CleanupAsync(loadedConfig.Config.LanExposure, includeAlternateKnownPrefixes: true, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (removed.Count == 0)
+            {
+                _stdout.WriteLine("No LAN-exposed ports to remove.");
+            }
+            else
+            {
+                string summary = string.Join(", ", removed);
+                logger.Info(LogChannel.Expose, "cli", $"Removed LAN exposure for: {summary}");
+                _stdout.WriteLine($"Removed LAN exposure for: {summary}");
+            }
+
+            return 0;
+        }
+
+        if (!loadedConfig.Config.LanExposure.Enabled)
+        {
+            await legacyCleanup
+                .CleanupAsync(loadedConfig.Config.LanExposure, includeAlternateKnownPrefixes: true, cancellationToken)
+                .ConfigureAwait(false);
+            _stdout.WriteLine("LAN exposure is disabled in etc/config.json (lanExposure.enabled).");
+            return 0;
+        }
+
+        DockerClientOptions clientOptions = DockerClientOptions.FromConfig(loadedConfig.Config, loadedConfig.Paths);
+        if (_dockerClientFactory is null && !clientOptions.CertificatesExist())
+        {
+            _stderr.WriteLine($"ERROR: Docker TLS client certificates were not found in '{loadedConfig.Paths.ClientCertificates}'.");
+            return 1;
+        }
+
+        using IDockerApiClient dockerClient = _dockerClientFactory is not null
+            ? _dockerClientFactory(clientOptions)
+            : new DockerApiClient(clientOptions, logger);
+
+        if (!options.Watch)
+        {
+            bool engineReady = false;
+            try
+            {
+                engineReady = await dockerClient.PingAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return 0;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or DockerApiException or TimeoutException)
+            {
+                logger.Error(LogChannel.Expose, "cli", $"Docker Engine ping failed: {ex.Message}");
+            }
+
+            if (!engineReady)
+            {
+                _stderr.WriteLine("ERROR: Docker Engine is not running.");
+                return 1;
+            }
+        }
+
+        await using ILanExposureCoordinator coordinator = _lanCoordinatorFactory is not null
+            ? _lanCoordinatorFactory(loadedConfig.Config.LanExposure, dockerClient, logger)
+            : new LanExposureCoordinator(
+                loadedConfig.Config.LanExposure,
+                dockerClient,
+                new FirewallManager(logger),
+                new HostNetworkMonitor(logger),
+                legacyCleanup,
+                logger: logger);
+
+        string? lastRenderedSummary = null;
+        void RenderSnapshot(LanExposureSnapshot snapshot)
+        {
+            string summary = FormatSnapshotSummary(snapshot);
+            if (string.Equals(summary, lastRenderedSummary, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            lastRenderedSummary = summary;
+            _stdout.WriteLine(summary);
+        }
+
+        coordinator.SnapshotChanged += RenderSnapshot;
+        try
+        {
+            await coordinator.StartAsync(cancellationToken).ConfigureAwait(false);
+            RenderSnapshot(coordinator.CurrentSnapshot);
+
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Graceful Ctrl+C / cancellation shutdown.
+            }
+        }
+        finally
+        {
+            coordinator.SnapshotChanged -= RenderSnapshot;
+            await coordinator.StopAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private static string FormatSnapshotSummary(LanExposureSnapshot snapshot)
+    {
+        if (!snapshot.IsEnabled)
+        {
+            return "LAN exposure is disabled.";
+        }
+
+        if (string.IsNullOrWhiteSpace(snapshot.ListenAddress))
+        {
+            return "No active Windows LAN IPv4 address detected; waiting for network adapter.";
+        }
+
+        List<string> activePorts = [.. snapshot.Bindings
+            .Where(static b => b.Status == LanPortBindingStatus.Active)
+            .Select(static b => b.Key.ToString())];
+
+        List<string> problemPorts = [.. snapshot.Bindings
+            .Where(static b => b.Status != LanPortBindingStatus.Active)
+            .Select(static b => $"{b.Key} ({b.Status}: {b.ErrorMessage})")];
+
+        if (activePorts.Count == 0 && problemPorts.Count == 0)
+        {
+            return $"No container publishes a port on 0.0.0.0; listening for container events on {snapshot.ListenAddress}.";
+        }
+
+        if (problemPorts.Count == 0)
+        {
+            return $"Exposed on {snapshot.ListenAddress}: {string.Join(", ", activePorts)}";
+        }
+
+        if (activePorts.Count == 0)
+        {
+            return $"LAN exposure issues on {snapshot.ListenAddress}: {string.Join("; ", problemPorts)}";
+        }
+
+        return $"Exposed on {snapshot.ListenAddress}: {string.Join(", ", activePorts)} | Issues: {string.Join("; ", problemPorts)}";
     }
 
     private async Task<int> ExecuteStatusAsync(ConfigLocations locations, bool asJson, CancellationToken cancellationToken)
@@ -498,7 +652,9 @@ public sealed class CliDispatcher
         CertificateService certificates = new(wsl, _processRunner, _elevationService);
         HostNetworkResolver networkResolver = new(wsl);
         EnvironmentVariableService environmentService = new();
-        DefensiveLanExposureBridge lanExposure = new(_processRunner);
+        FirewallManager firewallManager = new(logger);
+        LegacyLanCleanup legacyCleanup = new(_processRunner, firewallManager, logger);
+        NativeLanExposureBridge lanExposure = new(legacyCleanup, coordinator: null, logger);
         ScheduledTaskService scheduledTask = new(_processRunner, wsl, _elevationService, logger);
         LifecycleService lifecycle = new(wsl, vhdx, networkResolver, environmentService, lanExposure, _processRunner, logger);
         HttpAlpineReleaseClient alpineClient = new();
