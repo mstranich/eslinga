@@ -20,51 +20,53 @@ updated_at: 2026-11-28T16:06:33.108301900Z
 
 ## Overview
 
-Construir en **Avalonia UI** (`Eslinga.App` / `eslinga.exe`) el shell de escritorio de **Eslinga**, centrado en un ícono residente en la bandeja del sistema (junto al reloj de Windows) y un **flyout desplegable rápido**, diseñado para abrirse de forma instantánea y consumir mínimos recursos mientras corre en segundo plano con permisos UAC.
+Construir en **Avalonia UI** (`Eslinga.App` / `eslinga.exe`) el shell de escritorio de **Eslinga**, centrado en un ícono residente en la bandeja del sistema (junto al reloj de Windows) y un **flyout desplegable rápido**, diseñado para abrirse de forma instantánea, consumir mínimos recursos e incluir soporte de idioma en **Español e Inglés**.
 
 Integra la base portable (`001-csharp-core-config-and-packaging`), el ciclo del motor (`002-engine-lifecycle-and-maintenance`), el cliente mTLS (`003-docker-mtls-api-client`) y el proxy LAN TCP/UDP (`004-native-lan-port-proxy-and-firewall`).
 
 ## Design
 
+### Inicio en modo usuario y elevación bajo demanda (UAC)
+
+- El manifiesto usa `asInvoker` para iniciar siempre en modo usuario normal sin pedir UAC al abrir la aplicación o en el inicio de sesión.
+- Cuando el usuario ejecuta una operación que requiere privilegios elevados (montar `data.vhdx`, instalar/desinstalar, modificar reglas de Firewall o registrar el autoinicio), la aplicación solicita elevación UAC mediante relanzamiento con `runas` y traspaso limpio de instancia vía IPC; una vez elevada, permanece en modo administrador mientras siga abierta.
+- El indicador visual de `Admin` se muestra **únicamente** cuando el proceso corre efectivamente elevado.
+
 ### Experiencia en bandeja del sistema (`TrayIcon`)
 
-- Ícono nativo de Avalonia en el área de notificación con indicador visual de estado:
-  - **Activo** (motor saludable y mTLS conectado)
-  - **Transición** (iniciando, deteniendo o actualizando)
-  - **Detenido** (WSL/Docker apagado)
-  - **Advertencia / Error** (fallo de montaje `data.vhdx`, conflicto de puerto LAN o error de daemon)
-- Clic izquierdo: abre o cierra el flyout anclado junto al reloj. Clic derecho: menú contextual nativo rápido (`Iniciar motor`, `Detener motor`, `Reiniciar`, `Abrir ventana completa`, `Salir`).
+- Ícono nativo en el área de notificación con indicador visual de estado (**Activo**, **Transición**, **Detenido**, **Advertencia / Error**).
+- Clic izquierdo: abre o cierra el flyout anclado junto al reloj. Clic derecho: menú contextual rápido (`Iniciar`, `Detener`, `Reiniciar`, `Abrir ventana completa`, `Salir`).
 
 ### Flyout desplegable rápido
 
-- Ventana sin bordes (`Window` con `ShowInTaskbar=false`, `Topmost=true`), posicionada dinámicamente sobre el área de trabajo respetando DPI per-monitor y barra de tareas en cualquier borde; se cierra automáticamente al perder foco o presionar `Esc`.
-- **Contenido compacto y accionable:**
-  1. Cabecera con estado del motor, badge `Admin (UAC)`, IP LAN actual y versión de Docker.
+- Ventana sin bordes (`Window` con `ShowInTaskbar=false`, `Topmost=true`), posicionada dinámicamente sobre el área de trabajo respetando DPI per-monitor y barra de tareas en cualquier borde; se cierra al perder foco o presionar `Esc`.
+- **Contenido limpio orientado al usuario final (sin jerga técnica de implementación ni botones duplicados):**
+  1. Cabecera con estado del motor, IP LAN actual, versión de Docker y badge `Admin` visible solo si está elevada.
   2. Barra de acciones del motor (`Iniciar`, `Detener`, `Reiniciar`) con feedback inmediato de progreso.
-  3. Toggles rápidos: `Autoinicio al iniciar sesión` (sincronizado con `002-engine-lifecycle-and-maintenance`) y `Exposición LAN TCP+UDP` (sincronizado con `004-native-lan-port-proxy-and-firewall`).
-  4. Lista compacta de contenedores activos con sus puertos LAN expuestos (incluyendo UDP), acción de copiar URL LAN y abrir servicio en el navegador de forma **des-elevada** (`001-csharp-core-config-and-packaging`).
-  5. Botón prominente para abrir la ventana completa de trabajo.
+  3. Toggles claros: `Autoinicio con Windows` (sincronizado con `002-engine-lifecycle-and-maintenance`) y `Exposición LAN (TCP y UDP)` (sincronizado con `004-native-lan-port-proxy-and-firewall`).
+  4. Lista compacta de servicios activos con sus puertos expuestos, copiado rápido de dirección y apertura de navegador **des-elevada** (`001-csharp-core-config-and-packaging`).
+  5. Un único botón `"Abrir ventana completa"` (o `"Open full window"`) en el pie del flyout, sin botones duplicados en la cabecera.
 
-### Ligereza, estética y rendimiento
+### Internacionalización (ES / EN) y ligereza
 
-- **Estética plana estilo Sidekick:** tipografía nítida, bordes finos de 1px, alto contraste y soporte automático para tema oscuro y claro de Windows (`RequestedThemeVariant`).
+- **Idioma Español e Inglés:** diccionario de recursos tipado compatible con *trimming* (`es` / `en`), detección automática de la cultura de Windows al arrancar y cambio reactivo en caliente.
 - **Memoria mínima en reposo:** el proceso residente mantiene solo el `TrayIcon`, el cliente mTLS (`003-docker-mtls-api-client`) y el coordinador LAN (`004-native-lan-port-proxy-and-firewall`). El flyout y la ventana principal se crean bajo demanda o liberan recursos visuales pesados al ocultarse/cerrarse.
-- **Notificaciones no intrusivas:** alertas breves ante cambios de IP LAN, conflictos de puerto o finalización de operaciones largas.
 
 ## Plan
 
-- [ ] Configurar `Eslinga.App` con Avalonia UI, soporte de temas claro/oscuro de Windows y recursos vectoriales del ícono de bandeja por estado (`Eslinga`).
+- [ ] Configurar `Eslinga.App` con Avalonia UI, temas claro/oscuro de Windows, manifiesto `asInvoker` con elevación UAC bajo demanda y recursos vectoriales del ícono de bandeja (`Eslinga`).
+- [ ] Implementar sistema de localización `es` / `en` tipado (trim-safe) con detección automática del sistema operativo y cambio en caliente.
 - [ ] Implementar `TrayController` y cálculo de posicionamiento del flyout junto al reloj con soporte Multi-DPI y cierre por pérdida de foco / `Esc`.
-- [ ] Diseñar `TrayFlyoutWindow` y `TrayFlyoutViewModel` conectados al estado del motor (`002-engine-lifecycle-and-maintenance`), contenedores (`003-docker-mtls-api-client`) y puertos (`004-native-lan-port-proxy-and-firewall`).
-- [ ] Conectar apertura de URLs de servicios al lanzador des-elevado de `001-csharp-core-config-and-packaging` y portapapeles para copiar direcciones LAN.
-- [ ] Conectar el canal IPC de instancia única para desplegar el flyout o enfocar la ventana si se vuelve a lanzar el `.exe`.
+- [ ] Diseñar `TrayFlyoutWindow` y `TrayFlyoutViewModel` con copy limpio (sin jerga interna ni botones duplicados) conectado a `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client` y `004-native-lan-port-proxy-and-firewall`.
+- [ ] Conectar apertura de URLs al lanzador des-elevado de `001-csharp-core-config-and-packaging` y el canal IPC de instancia única para relanzamiento elevado y activación.
 
 ## Test
 
-- [ ] El ícono aparece en la bandeja del sistema al iniciar desde la tarea programada de autoinicio sin mostrar diálogo UAC.
+- [ ] Al iniciar sin privilegios, no aparece diálogo UAC ni el rótulo `Admin`; al ejecutar una acción administrativa, se eleva vía UAC, mantiene el modo administrador y muestra el indicador correspondiente.
 - [ ] El clic en el ícono abre el flyout posicionado correctamente sobre la barra de tareas en configuraciones 100%, 125% y 150% DPI.
+- [ ] Todos los textos del tray y del flyout cambian correctamente entre Español e Inglés.
 - [ ] Hacer clic en la URL de un servicio publicado abre el navegador con token estándar (no elevado).
-- [ ] Al cerrar el flyout y la ventana completa, la aplicación permanece residente con un consumo de memoria acotado y sigue atendiendo eventos Docker y reenvíos LAN.
+- [ ] Al cerrar el flyout y la ventana completa, la aplicación permanece residente con consumo acotado atendiendo eventos Docker y reenvíos LAN.
 
 ## Notes
 
