@@ -12,6 +12,8 @@ using Eslinga.Core.Security;
 
 namespace Eslinga.App.UI;
 
+public sealed record BrowserPortTarget(int Port, string Url, string MenuLabel);
+
 public sealed record FlyoutServiceItem(
     string ContainerId,
     string ContainerName,
@@ -19,9 +21,14 @@ public sealed record FlyoutServiceItem(
     string CopyAddress,
     string? BrowserUrl,
     string OpenLabel,
-    string CopyLabel)
+    string CopyLabel,
+    string OpenDropdownLabel = "Open ▾",
+    IReadOnlyList<BrowserPortTarget>? BrowserTargets = null)
 {
-    public bool HasBrowserUrl => !string.IsNullOrWhiteSpace(BrowserUrl);
+    public IReadOnlyList<BrowserPortTarget> ResolvedBrowserTargets => BrowserTargets ?? [];
+    public bool HasBrowserUrl => ResolvedBrowserTargets.Count > 0 || !string.IsNullOrWhiteSpace(BrowserUrl);
+    public bool HasSingleBrowserUrl => ResolvedBrowserTargets.Count == 1 || (ResolvedBrowserTargets.Count == 0 && !string.IsNullOrWhiteSpace(BrowserUrl));
+    public bool HasMultipleBrowserUrls => ResolvedBrowserTargets.Count > 1;
 }
 
 /// <summary>
@@ -122,6 +129,22 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         {
             _clipboardCopy?.Invoke(text);
         }
+    }
+
+    internal void ReportEngineUnavailable()
+    {
+        _uiPost(() =>
+        {
+            _dockerVersion = null;
+            _runningContainers = 0;
+            _totalContainers = 0;
+            _tcpCount = 0;
+            _udpCount = 0;
+            Services.Clear();
+            EngineState = TrayEngineState.Stopped;
+            OnPropertyChanged(nameof(ShowEmptyServicesMessage));
+            UpdateLocalizedPresentation();
+        });
     }
 
     /// <summary>
@@ -533,9 +556,19 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
             return;
         }
 
+        OpenUrl(item.BrowserUrl);
+    }
+
+    public void OpenUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
         try
         {
-            _deElevatedLauncher.LaunchUrl(item.BrowserUrl);
+            _deElevatedLauncher.LaunchUrl(url);
         }
         catch (Exception ex)
         {
@@ -679,10 +712,17 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         for (int i = 0; i < Services.Count; i++)
         {
             FlyoutServiceItem existing = Services[i];
-            if (existing.OpenLabel != L.OpenButton || existing.CopyLabel != L.CopyButton)
+            IReadOnlyList<BrowserPortTarget>? updatedTargets = existing.BrowserTargets?
+                .Select(t => t with { MenuLabel = L.FormatOpenPortItem(t.Port) })
+                .ToList();
+
+            Services[i] = existing with
             {
-                Services[i] = existing with { OpenLabel = L.OpenButton, CopyLabel = L.CopyButton };
-            }
+                OpenLabel = L.OpenButton,
+                OpenDropdownLabel = L.OpenDropdownButton,
+                CopyLabel = L.CopyButton,
+                BrowserTargets = updatedTargets
+            };
         }
 
         OnPropertyChanged(nameof(EmptyServicesText));
@@ -710,11 +750,28 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
             }
 
             string summary = string.Join(" · ", lanPorts.Select(static p => $"{p.PublicPort}/{(string.IsNullOrWhiteSpace(p.Type) ? "tcp" : p.Type.ToLowerInvariant())}"));
-            DockerPortDto? httpPort = lanPorts.FirstOrDefault(static p => !string.Equals(p.Type, "udp", StringComparison.OrdinalIgnoreCase));
-            string copyAddress = $"{hostIp}:{lanPorts[0].PublicPort}";
-            string? browserUrl = httpPort is not null ? $"http://{hostIp}:{httpPort.PublicPort}" : null;
+            List<BrowserPortTarget> browserTargets = lanPorts
+                .Where(static p => !string.Equals(p.Type, "udp", StringComparison.OrdinalIgnoreCase))
+                .Select(p =>
+                {
+                    int port = p.PublicPort!.Value;
+                    return new BrowserPortTarget(port, $"http://{hostIp}:{port}", L.FormatOpenPortItem(port));
+                })
+                .ToList();
 
-            items.Add(new FlyoutServiceItem(c.Id, c.DisplayName, summary, copyAddress, browserUrl, L.OpenButton, L.CopyButton));
+            string copyAddress = $"{hostIp}:{lanPorts[0].PublicPort}";
+            string? browserUrl = browserTargets.Count > 0 ? browserTargets[0].Url : null;
+
+            items.Add(new FlyoutServiceItem(
+                c.Id,
+                c.DisplayName,
+                summary,
+                copyAddress,
+                browserUrl,
+                L.OpenButton,
+                L.CopyButton,
+                L.OpenDropdownButton,
+                browserTargets));
         }
 
         return items;

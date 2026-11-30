@@ -21,6 +21,7 @@ public sealed record CliOptions
     public bool Watch { get; init; }
     public bool Clear { get; init; }
     public bool Json { get; init; }
+    public bool Tray { get; init; }
 }
 
 public sealed record CliParseResult(
@@ -51,7 +52,7 @@ public static class CliParser
 
     private static readonly Dictionary<string, HashSet<string>> AllowedFlagsByCommand = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["gui"] = new(StringComparer.OrdinalIgnoreCase),
+        ["gui"] = new(StringComparer.OrdinalIgnoreCase) { "tray" },
         ["install"] = new(StringComparer.OrdinalIgnoreCase) { "data-vhdx-path", "non-interactive" },
         ["uninstall"] = new(StringComparer.OrdinalIgnoreCase) { "delete-docker-data", "remove-configuration", "non-interactive" },
         ["start"] = new(StringComparer.OrdinalIgnoreCase) { "non-interactive" },
@@ -84,6 +85,7 @@ public static class CliParser
         bool watch = false;
         bool clear = false;
         bool json = false;
+        bool tray = false;
         List<(string CanonicalFlag, string RawFlag)> commandFlags = [];
 
         for (int i = 0; i < args.Length; i++)
@@ -171,6 +173,10 @@ public static class CliParser
                         json = true;
                         commandFlags.Add((canonical, token));
                         break;
+                    case "tray":
+                        tray = true;
+                        commandFlags.Add((canonical, token));
+                        break;
                     default:
                         return ErrorResult(command, $"Unknown argument '{token}'.");
                 }
@@ -218,7 +224,8 @@ public static class CliParser
             Force = force,
             Watch = watch,
             Clear = clear,
-            Json = json
+            Json = json,
+            Tray = tray
         };
 
         return new CliParseResult(CliMode.Command, command, options);
@@ -229,12 +236,12 @@ public static class CliParser
         Eslinga - Lightweight Docker Engine on WSL 2
 
         Usage:
-          eslinga.exe                       Launch resident system tray app
-          eslinga.exe gui                   Launch resident system tray app
+          eslinga.exe                       Open workbench window and tray icon
+          eslinga.exe gui [--tray]          Open workbench window (or --tray for tray only)
           eslinga.exe <command> [options]   Run CLI command
 
         Commands:
-          gui         Launch the resident system tray interface
+          gui         Launch the graphical workbench and system tray icon
           install     Install Alpine WSL 2 distro, data.vhdx, certs and Docker Engine
           start       Mount data.vhdx, start Docker Engine and sync LAN exposure
           stop        Stop LAN exposure and Docker Engine
@@ -252,6 +259,7 @@ public static class CliParser
           --version, -v                     Show application version
 
         Command options:
+          gui:       --tray (-Tray)
           install:   --data-vhdx-path <path> (-DataVhdxPath), --non-interactive (-NonInteractive)
           uninstall: --delete-docker-data (-DeleteDockerData), --remove-configuration (-RemoveConfiguration), --non-interactive (-NonInteractive)
           start:     --non-interactive (-NonInteractive)
@@ -296,6 +304,7 @@ public static class CliParser
         "watch" => "watch",
         "clear" => "clear",
         "json" => "json",
+        "tray" => "tray",
         _ => rawName.ToLowerInvariant()
     };
 

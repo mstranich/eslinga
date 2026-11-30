@@ -136,7 +136,7 @@
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center" />
 
-      <Grid IsVisible="{Binding HasSelectedContainer}" RowDefinitions="Auto,Auto,Auto,*">
+      <Grid IsVisible="{Binding HasSelectedContainer}" RowDefinitions="Auto,Auto,Auto,Auto,*">
         <!-- Container Header + Actions -->
         <Border Grid.Row="0"
                 Padding="14,10"
@@ -179,6 +179,11 @@
                       Padding="10,5"
                       FontSize="12"
                       Content="{Binding L.OpenInBrowserButton}" />
+              <Button IsVisible="{Binding CanOpenMultipleInBrowser}"
+                      Click="OnOpenBrowserDropdownClick"
+                      Padding="10,5"
+                      FontSize="12"
+                      Content="{Binding L.OpenDropdownButton}" />
               <Button IsEnabled="{Binding CanRemoveSelected}"
                       Click="OnRemoveRequestClick"
                       Padding="10,5"
@@ -188,8 +193,17 @@
           </Grid>
         </Border>
 
+        <!-- Busy Indicator for Container Actions -->
+        <ProgressBar Grid.Row="1"
+                     IsIndeterminate="True"
+                     IsVisible="{Binding IsBusyAction}"
+                     Height="2"
+                     MinHeight="2"
+                     MinWidth="0"
+                     HorizontalAlignment="Stretch" />
+
         <!-- Inline Remove Confirmation Bar -->
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 IsVisible="{Binding IsConfirmingRemove}"
                 Padding="14,8"
                 BorderThickness="0,0,0,1"
@@ -216,7 +230,7 @@
         </Border>
 
         <!-- Sub-tabs Bar -->
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Padding="10,0"
                 BorderThickness="0,0,0,1"
                 BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
@@ -232,7 +246,7 @@
         </Border>
 
         <!-- Sub-tab Content -->
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="4">
           <!-- 0: Virtualized Logs -->
           <Grid IsVisible="{Binding IsSubTabLogs}" RowDefinitions="Auto,*">
             <Border Grid.Row="0"

@@ -23,6 +23,7 @@ internal sealed class AvaloniaGuiShellHost
     private readonly IEslingaLogger _logger;
     private readonly IElevationService _elevationService;
     private readonly string? _initialElevatedAction;
+    private readonly bool _startInTray;
 
     private Action? _activateHandler;
     private Action? _shutdownHandler;
@@ -31,12 +32,14 @@ internal sealed class AvaloniaGuiShellHost
         ConfigLoadResult config,
         IEslingaLogger logger,
         IElevationService elevationService,
-        string? initialElevatedAction = null)
+        string? initialElevatedAction = null,
+        bool startInTray = false)
     {
         _config = config;
         _logger = logger;
         _elevationService = elevationService;
         _initialElevatedAction = initialElevatedAction;
+        _startInTray = startInTray;
     }
 
     public void NotifyActivate() => _activateHandler?.Invoke();
@@ -139,6 +142,7 @@ internal sealed class AvaloniaGuiShellHost
         Task? eventWatchTask = null;
 
         App.StartupViewModel = viewModel;
+        App.StartInTray = _startInTray;
         App.WorkbenchFactory = () =>
         {
             ContainersViewModel containersVm = new(

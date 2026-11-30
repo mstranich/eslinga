@@ -10,10 +10,18 @@ namespace Eslinga.App.UI;
 
 public partial class TrayFlyoutWindow : Window
 {
+    private bool _isPortMenuOpen;
+
     public TrayFlyoutWindow()
     {
         InitializeComponent();
-        Deactivated += (_, _) => Hide();
+        Deactivated += (_, _) =>
+        {
+            if (!_isPortMenuOpen)
+            {
+                Hide();
+            }
+        };
         KeyDown += OnWindowKeyDown;
     }
 
@@ -46,6 +54,15 @@ public partial class TrayFlyoutWindow : Window
         UpdatePosition();
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == BoundsProperty && IsVisible && Bounds.Width > 0 && Bounds.Height > 0)
+        {
+            UpdatePosition();
+        }
+    }
+
     private void UpdatePosition()
     {
         Screen? screen = Screens.ScreenFromVisual(this) ?? Screens.Primary;
@@ -54,13 +71,18 @@ public partial class TrayFlyoutWindow : Window
             return;
         }
 
-        double width = Width > 0 ? Width : 390;
+        double width = Bounds.Width > 0 ? Bounds.Width : (Width > 0 ? Width : 390);
         double height = Bounds.Height > 0 ? Bounds.Height : 430;
-        Position = TrayFlyoutPositioner.ComputePosition(
+        PixelPoint next = TrayFlyoutPositioner.ComputePosition(
             screen.WorkingArea,
             screen.Scaling,
             width,
             height);
+
+        if (Position != next)
+        {
+            Position = next;
+        }
     }
 
     private void UpdateStatusDot()
@@ -134,6 +156,29 @@ public partial class TrayFlyoutWindow : Window
         {
             vm.OpenServiceInBrowser(item);
         }
+    }
+
+    private void OnOpenServiceDropdownClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not TrayFlyoutViewModel vm ||
+            sender is not Button { DataContext: FlyoutServiceItem item } button ||
+            item.ResolvedBrowserTargets.Count == 0)
+        {
+            return;
+        }
+
+        MenuFlyout flyout = new();
+        foreach (BrowserPortTarget target in item.ResolvedBrowserTargets)
+        {
+            MenuItem menuItem = new() { Header = target.MenuLabel };
+            string url = target.Url;
+            menuItem.Click += (_, _) => vm.OpenUrl(url);
+            flyout.Items.Add(menuItem);
+        }
+
+        _isPortMenuOpen = true;
+        flyout.Closed += (_, _) => _isPortMenuOpen = false;
+        flyout.ShowAt(button);
     }
 
     private async void OnCopyServiceClick(object? sender, RoutedEventArgs e)

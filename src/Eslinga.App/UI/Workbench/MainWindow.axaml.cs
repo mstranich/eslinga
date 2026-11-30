@@ -66,6 +66,21 @@ public partial class MainWindow : Window
 
     private void OnMinimizeToTrayClick(object? sender, RoutedEventArgs e) => Close();
 
+    private async void OnEngineStartClick(object? sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.Tray.StartEngineAsync();
+    }
+
+    private async void OnEngineStopClick(object? sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.Tray.StopEngineAsync();
+    }
+
+    private async void OnEngineRestartClick(object? sender, RoutedEventArgs e)
+    {
+        if (_vm is not null) await _vm.Tray.RestartEngineAsync();
+    }
+
     private async void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (_vm is null || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox)

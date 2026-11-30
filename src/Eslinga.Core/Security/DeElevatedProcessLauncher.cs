@@ -223,16 +223,23 @@ public sealed class DeElevatedProcessLauncher : IDeElevatedProcessLauncher
                 {
                     if (!NativeMethods.CreateProcessWithTokenW(
                         hPrimaryToken,
-                        NativeMethods.LOGON_WITH_PROFILE,
+                        dwLogonFlags: 0,
                         pApp,
                         pCmd,
-                        NativeMethods.CREATE_UNICODE_ENVIRONMENT,
+                        dwCreationFlags: 0,
                         nint.Zero,
                         string.IsNullOrWhiteSpace(request.WorkingDirectory) ? null : pWorkDir,
                         in startupInfo,
                         out NativeMethods.PROCESS_INFORMATION processInfo))
                     {
-                        throw new Win32Exception(Marshal.GetLastWin32Error(), $"CreateProcessWithTokenW failed for '{request.FileName}'.");
+                        int error = Marshal.GetLastWin32Error();
+                        if (string.Equals(Path.GetFileName(request.FileName), "explorer.exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            StartDirect(request);
+                            return;
+                        }
+
+                        throw new Win32Exception(error, $"CreateProcessWithTokenW failed for '{request.FileName}'.");
                     }
 
                     if (processInfo.hThread != nint.Zero)

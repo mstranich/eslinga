@@ -86,25 +86,37 @@ public sealed class TrayFlyoutTests
     }
 
     [Fact]
-    public void Program_TryExtractGuiStartupArgs_RecognizesElevatedGuiLaunch()
+    public void Program_TryExtractGuiStartupArgs_RecognizesElevatedAndTrayGuiLaunch()
     {
-        Assert.True(Program.TryExtractGuiStartupArgs([], out string? action0, out _));
+        Assert.True(Program.TryExtractGuiStartupArgs([], out string? action0, out _, out bool tray0));
         Assert.Null(action0);
+        Assert.False(tray0);
 
-        Assert.True(Program.TryExtractGuiStartupArgs(["gui"], out string? actionGui, out _));
+        Assert.True(Program.TryExtractGuiStartupArgs(["gui"], out string? actionGui, out _, out bool trayGui));
         Assert.Null(actionGui);
+        Assert.False(trayGui);
 
-        Assert.True(Program.TryExtractGuiStartupArgs(["gui", "--config", @"C:\repo\etc\config.json"], out string? actionGuiCfg, out string? cfgGui));
+        Assert.True(Program.TryExtractGuiStartupArgs(["gui", "--tray"], out string? actionTray, out _, out bool trayOnly));
+        Assert.Null(actionTray);
+        Assert.True(trayOnly);
+
+        Assert.True(Program.TryExtractGuiStartupArgs(["--tray"], out string? actionFlagTray, out _, out bool trayDirect));
+        Assert.Null(actionFlagTray);
+        Assert.True(trayDirect);
+
+        Assert.True(Program.TryExtractGuiStartupArgs(["gui", "--config", @"C:\repo\etc\config.json"], out string? actionGuiCfg, out string? cfgGui, out bool trayCfg));
         Assert.Null(actionGuiCfg);
         Assert.Equal(@"C:\repo\etc\config.json", cfgGui);
+        Assert.False(trayCfg);
 
-        Assert.False(Program.TryExtractGuiStartupArgs(["gui", "--help"], out _, out _));
+        Assert.False(Program.TryExtractGuiStartupArgs(["gui", "--help"], out _, out _, out _));
 
-        Assert.True(Program.TryExtractGuiStartupArgs(["--elevated-action", "start", "--config", @"C:\repo\etc\config.json"], out string? action1, out string? cfg1));
+        Assert.True(Program.TryExtractGuiStartupArgs(["--elevated-action", "start", "--config", @"C:\repo\etc\config.json"], out string? action1, out string? cfg1, out bool trayElev));
         Assert.Equal("start", action1);
         Assert.Equal(@"C:\repo\etc\config.json", cfg1);
+        Assert.False(trayElev);
 
-        Assert.False(Program.TryExtractGuiStartupArgs(["status", "--json"], out _, out _));
+        Assert.False(Program.TryExtractGuiStartupArgs(["status", "--json"], out _, out _, out _));
     }
 
     private static TrayFlyoutViewModel CreateViewModel(

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Avalonia.Media;
 using Eslinga.App.Localization;
 using Eslinga.Core.Configuration;
@@ -20,11 +21,16 @@ public sealed record ContainerListItem(
     bool IsRunning,
     bool IsPaused,
     string? BrowserUrl,
-    string PortsSummary)
+    string PortsSummary,
+    IReadOnlyList<BrowserPortTarget>? BrowserTargets = null)
 {
     private static readonly IBrush RunningBrush = new SolidColorBrush(Color.Parse("#22C55E"));
     private static readonly IBrush PausedBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
     private static readonly IBrush StoppedBrush = new SolidColorBrush(Color.Parse("#94A3B8"));
+
+    public IReadOnlyList<BrowserPortTarget> ResolvedBrowserTargets => BrowserTargets ?? [];
+    public bool HasSingleBrowserUrl => ResolvedBrowserTargets.Count == 1 || (ResolvedBrowserTargets.Count == 0 && !string.IsNullOrWhiteSpace(BrowserUrl));
+    public bool HasMultipleBrowserUrls => ResolvedBrowserTargets.Count > 1;
 
     public IBrush DotBrush => IsPaused
         ? PausedBrush
@@ -115,7 +121,8 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
     public bool CanRestartSelected => !_isBusyAction && _selectedContainer is not null;
     public bool CanPauseSelected => !_isBusyAction && _selectedContainer is { IsRunning: true };
     public bool CanRemoveSelected => !_isBusyAction && _selectedContainer is not null;
-    public bool CanOpenInBrowser => _selectedContainer is { BrowserUrl: not null } && !string.IsNullOrWhiteSpace(_selectedContainer.BrowserUrl);
+    public bool CanOpenInBrowser => _selectedContainer?.HasSingleBrowserUrl == true;
+    public bool CanOpenMultipleInBrowser => _selectedContainer?.HasMultipleBrowserUrls == true;
     public string PauseOrResumeLabel => _selectedContainer is { IsPaused: true } ? L.UnpauseButton : L.PauseButton;
 
     public bool IsSubTabLogs => _selectedSubTabIndex == 0;
@@ -307,6 +314,7 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception ex)
         {
             _logger.Debug(LogChannel.App, "containers", $"Container list refresh failed: {ex.Message}");
+            _trayVm.ReportEngineUnavailable();
             _uiPost(() =>
             {
                 _allContainers.Clear();
@@ -363,6 +371,14 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
     public void OpenSelectedInBrowser()
     {
         if (_selectedContainer?.BrowserUrl is { Length: > 0 } url)
+        {
+            OpenUrlSafely(url);
+        }
+    }
+
+    public void OpenUrl(string? url)
+    {
+        if (!string.IsNullOrWhiteSpace(url))
         {
             OpenUrlSafely(url);
         }
@@ -476,8 +492,17 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
                 .ToList();
 
             string portsSummary = string.Join(" · ", lanPorts.Select(static p => $"{p.PublicPort}/{(string.IsNullOrWhiteSpace(p.Type) ? "tcp" : p.Type.ToLowerInvariant())}"));
-            DockerPortDto? httpPort = lanPorts.FirstOrDefault(static p => !string.Equals(p.Type, "udp", StringComparison.OrdinalIgnoreCase));
-            string? browserUrl = dto.IsRunning && httpPort is not null ? $"http://{hostIp}:{httpPort.PublicPort}" : null;
+            List<BrowserPortTarget> browserTargets = dto.IsRunning
+                ? lanPorts
+                    .Where(static p => !string.Equals(p.Type, "udp", StringComparison.OrdinalIgnoreCase))
+                    .Select(p =>
+                    {
+                        int port = p.PublicPort!.Value;
+                        return new BrowserPortTarget(port, $"http://{hostIp}:{port}", L.FormatOpenPortItem(port));
+                    })
+                    .ToList()
+                : [];
+            string? browserUrl = browserTargets.Count > 0 ? browserTargets[0].Url : null;
 
             bool isPaused = string.Equals(dto.State, "paused", StringComparison.OrdinalIgnoreCase);
             ContainerListItem item = new(
@@ -489,7 +514,8 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
                 IsRunning: dto.IsRunning,
                 IsPaused: isPaused,
                 BrowserUrl: browserUrl,
-                PortsSummary: portsSummary);
+                PortsSummary: portsSummary,
+                BrowserTargets: browserTargets);
 
             if (dto.IsRunning || isPaused)
             {
@@ -602,21 +628,71 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         {
             using IDockerApiClient client = _dockerClientFactory(_getConfig());
             DockerLogOptions options = new(Follow: follow, Stdout: true, Stderr: true, Timestamps: true, Tail: 500);
-            await foreach (DockerLogEntry entry in client.StreamContainerLogsAsync(containerId, options, isTty, ct).ConfigureAwait(false))
+
+            Channel<DockerLogEntry> channel = Channel.CreateUnbounded<DockerLogEntry>(new UnboundedChannelOptions
             {
+                SingleReader = true,
+                SingleWriter = true
+            });
+
+            Task producerTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await foreach (DockerLogEntry entry in client.StreamContainerLogsAsync(containerId, options, isTty, ct).ConfigureAwait(false))
+                    {
+                        if (ct.IsCancellationRequested)
+                        {
+                            break;
+                        }
+
+                        channel.Writer.TryWrite(entry);
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                }
+                catch (Exception ex)
+                {
+                    _logger.Debug(LogChannel.App, "containers", $"Log stream ended: {ex.Message}");
+                }
+                finally
+                {
+                    channel.Writer.TryComplete();
+                }
+            }, ct);
+
+            while (await channel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+            {
+                if (!channel.Reader.Completion.IsCompleted)
+                {
+                    await Task.WhenAny(Task.Delay(20, ct), channel.Reader.Completion).ConfigureAwait(false);
+                }
+
                 if (ct.IsCancellationRequested)
                 {
                     break;
                 }
 
-                _uiPost(() =>
+                List<DockerLogEntry> batch = [];
+                while (batch.Count < 250 && channel.Reader.TryRead(out DockerLogEntry? entry))
                 {
-                    if (!ct.IsCancellationRequested)
+                    batch.Add(entry);
+                }
+
+                if (batch.Count > 0)
+                {
+                    _uiPost(() =>
                     {
-                        Logs.Append(entry);
-                    }
-                });
+                        if (!ct.IsCancellationRequested)
+                        {
+                            Logs.AppendRange(batch);
+                        }
+                    });
+                }
             }
+
+            await producerTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -798,6 +874,7 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(HasSelectedContainer));
         OnPropertyChanged(nameof(NoSelectedContainer));
         OnPropertyChanged(nameof(CanOpenInBrowser));
+        OnPropertyChanged(nameof(CanOpenMultipleInBrowser));
         OnPropertyChanged(nameof(PauseOrResumeLabel));
         NotifyActionStates();
     }

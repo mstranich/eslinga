@@ -10,10 +10,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (TryExtractGuiStartupArgs(args, out string? elevatedAction, out string? guiConfigPath))
+        if (TryExtractGuiStartupArgs(args, out string? elevatedAction, out string? guiConfigPath, out bool startInTray))
         {
             ConsoleHost.DetachConsoleForGui();
-            return RunGuiMode(elevatedAction, guiConfigPath);
+            return RunGuiMode(elevatedAction, guiConfigPath, startInTray);
         }
 
         using CancellationTokenSource cliCts = new();
@@ -30,10 +30,12 @@ internal static class Program
     internal static bool TryExtractGuiStartupArgs(
         string[] args,
         out string? elevatedAction,
-        out string? configPath)
+        out string? configPath,
+        out bool startInTray)
     {
         elevatedAction = null;
         configPath = null;
+        startInTray = false;
 
         if (args.Length == 0)
         {
@@ -47,6 +49,13 @@ internal static class Program
             if (string.Equals(token, "gui", StringComparison.OrdinalIgnoreCase))
             {
                 sawGuiCommand = true;
+                continue;
+            }
+
+            if (string.Equals(token, "--tray", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(token, "-Tray", StringComparison.OrdinalIgnoreCase))
+            {
+                startInTray = true;
                 continue;
             }
 
@@ -66,10 +75,10 @@ internal static class Program
             return false;
         }
 
-        return sawGuiCommand || !string.IsNullOrWhiteSpace(elevatedAction);
+        return sawGuiCommand || startInTray || !string.IsNullOrWhiteSpace(elevatedAction);
     }
 
-    private static int RunGuiMode(string? elevatedAction, string? explicitConfigPath)
+    private static int RunGuiMode(string? elevatedAction, string? explicitConfigPath, bool startInTray)
     {
         SingleInstanceCoordinator coordinator = AcquirePrimaryCoordinatorOrHandOff(elevatedAction);
         if (!coordinator.IsPrimary)
@@ -104,7 +113,7 @@ internal static class Program
                 logger.Warning(LogChannel.App, "security", sessionCheck.WarningMessage);
             }
 
-            AvaloniaGuiShellHost shellHost = new(configResult, logger, elevationService, elevatedAction);
+            AvaloniaGuiShellHost shellHost = new(configResult, logger, elevationService, elevatedAction, startInTray);
 
             coordinator.StartServer((message, _) =>
             {

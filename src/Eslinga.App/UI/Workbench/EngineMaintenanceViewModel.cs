@@ -416,7 +416,6 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
             await action(progress, linkedCts.Token).ConfigureAwait(false);
             _uiPost(() => ProgressPercent = 100);
             await RefreshAsync(linkedCts.Token).ConfigureAwait(false);
-            await _trayVm.RefreshStateAsync(linkedCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (linkedCts.Token.IsCancellationRequested)
         {
@@ -432,6 +431,15 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
         }
         finally
         {
+            try
+            {
+                await _trayVm.RefreshStateAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Ignore refresh failures on teardown.
+            }
+
             _uiPost(() =>
             {
                 IsBusy = false;

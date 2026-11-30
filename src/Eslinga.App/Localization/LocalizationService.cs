@@ -89,6 +89,8 @@ public sealed class LocalizationService : INotifyPropertyChanged
     public string EngineStoppedHint => IsSpanish ? "El motor está detenido." : "Engine is stopped.";
 
     public string OpenButton => IsSpanish ? "Abrir" : "Open";
+    public string OpenDropdownButton => IsSpanish ? "Abrir ▾" : "Open ▾";
+    public string FormatOpenPortItem(int port) => IsSpanish ? $"Abrir :{port}" : $"Open :{port}";
     public string CopyButton => IsSpanish ? "Copiar" : "Copy";
 
     public string StatusUacCancelled => IsSpanish

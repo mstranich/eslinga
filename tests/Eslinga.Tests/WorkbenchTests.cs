@@ -160,6 +160,73 @@ public sealed class WorkbenchTests
     }
 
     [Fact]
+    public void LogBufferAndFilter_AppendRange_BatchesWithSingleResetAndMatchesFilter()
+    {
+        LogBufferAndFilter buffer = new(maxLines: 20_000);
+        int resetNotifications = 0;
+        buffer.FilteredLines.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                resetNotifications++;
+            }
+        };
+
+        DockerLogEntry[] batch = Enumerable.Range(0, 500)
+            .Select(i => new DockerLogEntry(DockerLogStreamType.Stdout, $"batch-line-{i}", DateTimeOffset.UtcNow))
+            .ToArray();
+
+        buffer.AppendRange(batch);
+
+        Assert.Equal(500, buffer.TotalCount);
+        Assert.Equal(500, buffer.FilteredCount);
+        Assert.Equal(1, resetNotifications);
+    }
+
+    [Fact]
+    public async Task ContainersViewModel_MarksEngineStoppedWhenDockerFails()
+    {
+        FakeDockerApiClient docker = new();
+        using var harness = CreateHarness(isElevated: true, docker);
+
+        await harness.Workbench.Tray.RefreshStateAsync();
+        Assert.Equal(TrayEngineState.Running, harness.Workbench.Tray.EngineState);
+
+        docker.ThrowOnList = true;
+        await harness.Workbench.Containers.RefreshContainersAsync();
+
+        Assert.Equal(TrayEngineState.Stopped, harness.Workbench.Tray.EngineState);
+        Assert.Empty(harness.Workbench.Containers.RunningContainers);
+    }
+
+    [Fact]
+    public async Task MultiTcpPorts_ProduceDropdownTargetsExcludingUdpAndFormattedLabels()
+    {
+        FakeDockerApiClient docker = new() { MultiPortWeb = true };
+        using var harness = CreateHarness(isElevated: true, docker);
+
+        await harness.Workbench.Tray.RefreshStateAsync();
+        await harness.Workbench.Containers.RefreshContainersAsync();
+
+        FlyoutServiceItem flyoutSvc = Assert.Single(harness.Workbench.Tray.Services);
+        Assert.False(flyoutSvc.HasSingleBrowserUrl);
+        Assert.True(flyoutSvc.HasMultipleBrowserUrls);
+        Assert.Collection(
+            flyoutSvc.ResolvedBrowserTargets,
+            t1 => Assert.Equal((8080, "Open :8080"), (t1.Port, t1.MenuLabel)),
+            t2 => Assert.Equal((8443, "Open :8443"), (t2.Port, t2.MenuLabel)));
+
+        ContainerListItem? container = harness.Workbench.Containers.SelectedContainer;
+        Assert.NotNull(container);
+        Assert.False(container.HasSingleBrowserUrl);
+        Assert.True(container.HasMultipleBrowserUrls);
+        Assert.Equal(2, container.ResolvedBrowserTargets.Count);
+
+        harness.Workbench.L.SetLanguage(AppLanguagePreference.Spanish);
+        Assert.Equal("Abrir :8080", harness.Workbench.Tray.Services[0].ResolvedBrowserTargets[0].MenuLabel);
+    }
+
+    [Fact]
     public void WorkbenchViewModel_TabSelectionAndDisposeWorkCleanly()
     {
         using var harness = CreateHarness(isElevated: true, new FakeDockerApiClient());
@@ -334,6 +401,8 @@ public sealed class WorkbenchTests
     private sealed class FakeDockerApiClient : IDockerApiClient
     {
         public List<string> ActionsExecuted { get; } = [];
+        public bool ThrowOnList { get; set; }
+        public bool MultiPortWeb { get; set; }
 
         public Task<bool> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<DockerVersionDto> GetVersionAsync(CancellationToken cancellationToken = default)
@@ -345,11 +414,24 @@ public sealed class WorkbenchTests
 
         public Task<IReadOnlyList<DockerContainerSummaryDto>> ListContainersAsync(bool all = true, CancellationToken cancellationToken = default)
         {
+            if (ThrowOnList)
+            {
+                throw new HttpRequestException("Connection refused");
+            }
+
+            IReadOnlyList<DockerPortDto> webPorts = MultiPortWeb
+                ? [
+                    new DockerPortDto("0.0.0.0", 80, 8080, "tcp"),
+                    new DockerPortDto("0.0.0.0", 443, 8443, "tcp"),
+                    new DockerPortDto("0.0.0.0", 5353, 5353, "udp")
+                ]
+                : [new DockerPortDto("0.0.0.0", 80, 8080, "tcp")];
+
             IReadOnlyList<DockerContainerSummaryDto> list =
             [
                 new DockerContainerSummaryDto(
                     "c1", ["/web"], "nginx:alpine", "img1", "nginx", 0, "running", "Up 5m",
-                    [new DockerPortDto("0.0.0.0", 80, 8080, "tcp")],
+                    webPorts,
                     new Dictionary<string, string> { ["app"] = "web" },
                     null),
                 new DockerContainerSummaryDto(

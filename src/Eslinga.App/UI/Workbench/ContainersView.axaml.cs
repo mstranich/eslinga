@@ -1,12 +1,14 @@
 using System.Collections.Specialized;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 
 namespace Eslinga.App.UI.Workbench;
 
 public partial class ContainersView : UserControl
 {
     private ContainersViewModel? _attachedVm;
+    private bool _scrollPending;
 
     public ContainersView()
     {
@@ -40,11 +42,20 @@ public partial class ContainersView : UserControl
 
     private void OnLogsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (_attachedVm is { AutoScrollLogs: true } && _attachedVm.Logs.FilteredLines.Count > 0)
+        if (_attachedVm is not { AutoScrollLogs: true } || _attachedVm.Logs.FilteredLines.Count == 0 || _scrollPending)
         {
-            int lastIndex = _attachedVm.Logs.FilteredLines.Count - 1;
-            LogsListBox.ScrollIntoView(lastIndex);
+            return;
         }
+
+        _scrollPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _scrollPending = false;
+            if (_attachedVm is { AutoScrollLogs: true } && _attachedVm.Logs.FilteredLines.Count > 0)
+            {
+                LogsListBox.ScrollIntoView(_attachedVm.Logs.FilteredLines.Count - 1);
+            }
+        }, DispatcherPriority.Background);
     }
 
     private void OnContainerListSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -78,6 +89,27 @@ public partial class ContainersView : UserControl
     private void OnOpenBrowserClick(object? sender, RoutedEventArgs e)
     {
         _attachedVm?.OpenSelectedInBrowser();
+    }
+
+    private void OnOpenBrowserDropdownClick(object? sender, RoutedEventArgs e)
+    {
+        if (_attachedVm?.SelectedContainer is not { } item ||
+            sender is not Button button ||
+            item.ResolvedBrowserTargets.Count == 0)
+        {
+            return;
+        }
+
+        MenuFlyout flyout = new();
+        foreach (BrowserPortTarget target in item.ResolvedBrowserTargets)
+        {
+            MenuItem menuItem = new() { Header = target.MenuLabel };
+            string url = target.Url;
+            menuItem.Click += (_, _) => _attachedVm.OpenUrl(url);
+            flyout.Items.Add(menuItem);
+        }
+
+        flyout.ShowAt(button);
     }
 
     private void OnRemoveRequestClick(object? sender, RoutedEventArgs e)

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -24,7 +25,32 @@ public sealed record LogLineItem(
 }
 
 /// <summary>
-/// Bounded log buffer with incremental substring/exact filtering for virtualized log rendering.
+/// Observable collection supporting single-notification batch inserts to keep virtualized UI updates fast.
+/// </summary>
+public sealed class BulkObservableCollection<T> : ObservableCollection<T>
+{
+    public void AddRange(IReadOnlyList<T> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        CheckReentrancy();
+        foreach (T item in items)
+        {
+            Items.Add(item);
+        }
+
+        OnPropertyChanged(new PropertyChangedEventArgs("Count"));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+}
+
+/// <summary>
+/// Bounded log buffer with batched/incremental substring and exact filtering for virtualized log rendering.
 /// </summary>
 public sealed class LogBufferAndFilter : INotifyPropertyChanged
 {
@@ -54,7 +80,7 @@ public sealed class LogBufferAndFilter : INotifyPropertyChanged
 
     public int MaxLines { get; }
 
-    public ObservableCollection<LogLineItem> FilteredLines { get; } = [];
+    public BulkObservableCollection<LogLineItem> FilteredLines { get; } = [];
 
     public int TotalCount => _rawEntries.Count;
     public int FilteredCount => FilteredLines.Count;
@@ -96,28 +122,54 @@ public sealed class LogBufferAndFilter : INotifyPropertyChanged
     public void Append(DockerLogEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        AppendRange([entry]);
+    }
 
-        RawLogEntry raw = ToRaw(entry);
-        _rawEntries.Add(raw);
+    public void AppendRange(IReadOnlyList<DockerLogEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (entries.Count == 0)
+        {
+            return;
+        }
 
-        bool trimmed = false;
+        List<LogLineItem> matching = new(entries.Count);
+        int baseIndex = FilteredLines.Count;
+
+        foreach (DockerLogEntry entry in entries)
+        {
+            if (entry is null)
+            {
+                continue;
+            }
+
+            RawLogEntry raw = ToRaw(entry);
+            _rawEntries.Add(raw);
+
+            if (Matches(raw))
+            {
+                matching.Add(ToLineItem(raw, baseIndex + matching.Count));
+            }
+        }
+
         if (_rawEntries.Count > MaxLines + 1000)
         {
             int overflow = _rawEntries.Count - MaxLines;
             _rawEntries.RemoveRange(0, overflow);
-            trimmed = true;
-        }
-
-        if (trimmed)
-        {
             RebuildFilter();
             OnPropertyChanged(nameof(TotalCount));
             return;
         }
 
-        if (Matches(raw))
+        if (matching.Count == 1)
         {
-            FilteredLines.Add(ToLineItem(raw, FilteredLines.Count));
+            FilteredLines.Add(matching[0]);
+            OnPropertyChanged(nameof(FilteredCount));
+            OnPropertyChanged(nameof(IsEmpty));
+        }
+        else if (matching.Count > 1)
+        {
+            FilteredLines.AddRange(matching);
             OnPropertyChanged(nameof(FilteredCount));
             OnPropertyChanged(nameof(IsEmpty));
         }
@@ -138,12 +190,21 @@ public sealed class LogBufferAndFilter : INotifyPropertyChanged
     public void RebuildFilter()
     {
         FilteredLines.Clear();
-        int idx = 0;
-        foreach (RawLogEntry raw in _rawEntries)
+        if (_rawEntries.Count > 0)
         {
-            if (Matches(raw))
+            List<LogLineItem> matching = [];
+            int idx = 0;
+            foreach (RawLogEntry raw in _rawEntries)
             {
-                FilteredLines.Add(ToLineItem(raw, idx++));
+                if (Matches(raw))
+                {
+                    matching.Add(ToLineItem(raw, idx++));
+                }
+            }
+
+            if (matching.Count > 0)
+            {
+                FilteredLines.AddRange(matching);
             }
         }
 

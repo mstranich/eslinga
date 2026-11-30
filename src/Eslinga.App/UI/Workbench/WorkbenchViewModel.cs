@@ -11,6 +11,7 @@ namespace Eslinga.App.UI.Workbench;
 public sealed class WorkbenchViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly Action<Action> _uiPost;
+    private TrayEngineState _lastObservedEngineState;
     private int _activeTabIndex;
     private bool _disposed;
 
@@ -30,9 +31,11 @@ public sealed class WorkbenchViewModel : INotifyPropertyChanged, IDisposable
         EngineMaintenance = engineMaintenanceVm ?? throw new ArgumentNullException(nameof(engineMaintenanceVm));
         Settings = settingsVm ?? throw new ArgumentNullException(nameof(settingsVm));
         _uiPost = uiPost ?? (action => action());
+        _lastObservedEngineState = Tray.EngineState;
 
         L.PropertyChanged += OnLocalizationChanged;
         Tray.PropertyChanged += OnTrayPropertyChanged;
+        Tray.StateVisualChanged += OnTrayStateVisualChanged;
         Containers.RunningContainers.CollectionChanged += OnCountsCollectionChanged;
         Containers.StoppedContainers.CollectionChanged += OnCountsCollectionChanged;
         LanPorts.Rows.CollectionChanged += OnCountsCollectionChanged;
@@ -126,12 +129,25 @@ public sealed class WorkbenchViewModel : INotifyPropertyChanged, IDisposable
         _disposed = true;
         L.PropertyChanged -= OnLocalizationChanged;
         Tray.PropertyChanged -= OnTrayPropertyChanged;
+        Tray.StateVisualChanged -= OnTrayStateVisualChanged;
         Containers.RunningContainers.CollectionChanged -= OnCountsCollectionChanged;
         Containers.StoppedContainers.CollectionChanged -= OnCountsCollectionChanged;
         LanPorts.Rows.CollectionChanged -= OnCountsCollectionChanged;
         Containers.Dispose();
         LanPorts.Dispose();
         EngineMaintenance.Dispose();
+    }
+
+    private void OnTrayStateVisualChanged()
+    {
+        TrayEngineState current = Tray.EngineState;
+        TrayEngineState previous = _lastObservedEngineState;
+        _lastObservedEngineState = current;
+
+        if (current == TrayEngineState.Running && previous != TrayEngineState.Running)
+        {
+            _ = RefreshActiveTabAsync();
+        }
     }
 
     private void OnCountsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)

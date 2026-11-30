@@ -4,8 +4,8 @@
              x:Class="Eslinga.App.UI.Workbench.EngineMaintenanceView"
              x:DataType="wb:EngineMaintenanceViewModel">
 
-  <ScrollViewer Padding="16">
-    <StackPanel Spacing="16" MaxWidth="1040">
+  <ScrollViewer>
+    <StackPanel Spacing="16" Margin="16,16,16,32" MaxWidth="1040">
       <!-- Storage & Engine Summary -->
       <Border Padding="14"
               CornerRadius="6"

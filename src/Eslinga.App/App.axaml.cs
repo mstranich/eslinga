@@ -24,6 +24,7 @@ public sealed class App : Application
     private NativeMenuItem? _exitMenuItem;
 
     internal static TrayFlyoutViewModel? StartupViewModel { get; set; }
+    internal static bool StartInTray { get; set; }
     internal static Func<WorkbenchViewModel>? WorkbenchFactory { get; set; }
     internal static Action? OnStartupReady { get; set; }
     internal static Action<Action>? OnRegisterActivateHandler { get; set; }
@@ -79,9 +80,17 @@ public sealed class App : Application
                 SetupTray(vm);
             }
 
-            OnRegisterActivateHandler?.Invoke(() => Dispatcher.UIThread.Post(ToggleOrShowFlyout));
+            OnRegisterActivateHandler?.Invoke(() => Dispatcher.UIThread.Post(() => OpenOrActivateMainWindow(null)));
             OnRegisterShutdownHandler?.Invoke(() => Dispatcher.UIThread.Post(ShutdownApplication));
-            Dispatcher.UIThread.Post(() => OnStartupReady?.Invoke());
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!StartInTray)
+                {
+                    OpenOrActivateMainWindow(null);
+                }
+
+                OnStartupReady?.Invoke();
+            });
         }
 
         base.OnFrameworkInitializationCompleted();
