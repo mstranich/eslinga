@@ -43,10 +43,29 @@ internal sealed partial class MockProcessRunner : IProcessRunner
         return When(predicate, _ => new ProcessRunResult(exitCode, stdout, stderr, TimeSpan.FromMilliseconds(1), false));
     }
 
+    public void StartDetached(ProcessRunRequest request)
+        => _invocations.Add(CreateInvocation(request));
+
     public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        RecordedInvocation invocation = CreateInvocation(request);
+        _invocations.Add(invocation);
+
+        for (int i = _rules.Count - 1; i >= 0; i--)
+        {
+            if (_rules[i].Predicate(invocation))
+            {
+                return Task.FromResult(_rules[i].Handler(invocation));
+            }
+        }
+
+        return Task.FromResult(_fallback(invocation));
+    }
+
+    private static RecordedInvocation CreateInvocation(ProcessRunRequest request)
+    {
         string? wslCommand = null;
         string? decodedScript = null;
 
@@ -55,7 +74,7 @@ internal sealed partial class MockProcessRunner : IProcessRunner
             int shIndex = -1;
             for (int i = 0; i < request.Arguments.Count - 2; i++)
             {
-                if (request.Arguments[i] == "sh" && request.Arguments[i + 1] == "-lc")
+                if (request.Arguments[i] is "sh" && request.Arguments[i + 1] is "-lc" or "-c")
                 {
                     shIndex = i + 2;
                     break;
@@ -73,18 +92,7 @@ internal sealed partial class MockProcessRunner : IProcessRunner
             }
         }
 
-        RecordedInvocation invocation = new(request.FileName, request.Arguments.ToArray(), decodedScript, wslCommand);
-        _invocations.Add(invocation);
-
-        for (int i = _rules.Count - 1; i >= 0; i--)
-        {
-            if (_rules[i].Predicate(invocation))
-            {
-                return Task.FromResult(_rules[i].Handler(invocation));
-            }
-        }
-
-        return Task.FromResult(_fallback(invocation));
+        return new RecordedInvocation(request.FileName, request.Arguments.ToArray(), decodedScript, wslCommand);
     }
 }
 

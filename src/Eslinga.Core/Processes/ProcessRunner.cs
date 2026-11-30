@@ -8,6 +8,19 @@ namespace Eslinga.Core.Processes;
 /// </summary>
 public sealed class ProcessRunner : IProcessRunner
 {
+    public void StartDetached(ProcessRunRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.FileName);
+
+        ProcessStartInfo startInfo = BuildStartInfo(request, redirectStdio: false);
+        using Process process = new() { StartInfo = startInfo };
+        if (!process.Start())
+        {
+            throw new InvalidOperationException($"Failed to start detached process '{request.FileName}'.");
+        }
+    }
+
     public async Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -15,42 +28,7 @@ public sealed class ProcessRunner : IProcessRunner
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        ProcessStartInfo startInfo = new()
-        {
-            FileName = request.FileName,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = request.StandardInput is not null,
-            StandardOutputEncoding = request.StandardOutputEncoding ?? Encoding.UTF8,
-            StandardErrorEncoding = request.StandardErrorEncoding ?? Encoding.UTF8
-        };
-
-        if (!string.IsNullOrWhiteSpace(request.WorkingDirectory))
-        {
-            startInfo.WorkingDirectory = request.WorkingDirectory;
-        }
-
-        foreach (string arg in request.Arguments)
-        {
-            startInfo.ArgumentList.Add(arg);
-        }
-
-        if (request.EnvironmentVariables is not null)
-        {
-            foreach (KeyValuePair<string, string?> kv in request.EnvironmentVariables)
-            {
-                if (kv.Value is null)
-                {
-                    startInfo.Environment.Remove(kv.Key);
-                }
-                else
-                {
-                    startInfo.Environment[kv.Key] = kv.Value;
-                }
-            }
-        }
+        ProcessStartInfo startInfo = BuildStartInfo(request, redirectStdio: true);
 
         Stopwatch stopwatch = Stopwatch.StartNew();
         using Process process = new() { StartInfo = startInfo };
@@ -100,6 +78,52 @@ public sealed class ProcessRunner : IProcessRunner
 
         int exitCode = timedOut ? -1 : process.ExitCode;
         return new ProcessRunResult(exitCode, stdout, stderr, stopwatch.Elapsed, timedOut);
+    }
+
+    private static ProcessStartInfo BuildStartInfo(ProcessRunRequest request, bool redirectStdio)
+    {
+        ProcessStartInfo startInfo = new()
+        {
+            FileName = request.FileName,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = redirectStdio,
+            RedirectStandardError = redirectStdio,
+            RedirectStandardInput = redirectStdio && request.StandardInput is not null
+        };
+
+        if (redirectStdio)
+        {
+            startInfo.StandardOutputEncoding = request.StandardOutputEncoding ?? Encoding.UTF8;
+            startInfo.StandardErrorEncoding = request.StandardErrorEncoding ?? Encoding.UTF8;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.WorkingDirectory))
+        {
+            startInfo.WorkingDirectory = request.WorkingDirectory;
+        }
+
+        foreach (string arg in request.Arguments)
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
+
+        if (request.EnvironmentVariables is not null)
+        {
+            foreach (KeyValuePair<string, string?> kv in request.EnvironmentVariables)
+            {
+                if (kv.Value is null)
+                {
+                    startInfo.Environment.Remove(kv.Key);
+                }
+                else
+                {
+                    startInfo.Environment[kv.Key] = kv.Value;
+                }
+            }
+        }
+
+        return startInfo;
     }
 
     private static async Task<string> ReadStreamLinesAsync(StreamReader reader, Action<string>? onLine)

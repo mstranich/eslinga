@@ -114,6 +114,7 @@ public sealed class LifecycleService : ILifecycleService
 
             Report(progress, LogChannel.Start, "start", "Waiting for Docker Engine readiness...", 4, 5);
             await WaitForWslDockerReadyAsync(distro, cancellationToken).ConfigureAwait(false);
+            await _wsl.EnsureDistroKeepAliveAsync(distro, cancellationToken).ConfigureAwait(false);
 
             _environmentService.SetDockerClientEnvironment(config, paths, persist: false);
             await WaitForWindowsTlsDockerReadyAsync(cancellationToken).ConfigureAwait(false);
@@ -197,6 +198,7 @@ public sealed class LifecycleService : ILifecycleService
             Report(progress, LogChannel.Start, "stop", "Stopping Docker Engine gracefully...", 2, 2);
             await _wsl.RunScriptAsync(distro, "rc-service docker stop", cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
+            await _wsl.StopDistroKeepAliveAsync(distro, cancellationToken).ConfigureAwait(false);
             const string stoppedMessage = "Docker Engine is stopped.";
             LogInfo("stop", stoppedMessage);
             progress?.Report(new OperationProgress("stop", stoppedMessage, 2, 2));

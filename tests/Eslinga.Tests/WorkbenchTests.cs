@@ -200,6 +200,59 @@ public sealed class WorkbenchTests
     }
 
     [Fact]
+    public void EngineStateStore_ReplaysCurrentSnapshotBroadcastsAndUnsubscribes()
+    {
+        EngineStateStore store = new();
+        List<TrayEngineState> receivedA = [];
+        List<TrayEngineState> receivedB = [];
+
+        using IDisposable subA = store.Subscribe(new RecordingObserver<EngineStateSnapshot>(s => receivedA.Add(s.EngineState)));
+        Assert.Equal([TrayEngineState.Stopped], receivedA);
+
+        store.PublishTransitioning();
+        using IDisposable subB = store.Subscribe(new RecordingObserver<EngineStateSnapshot>(s => receivedB.Add(s.EngineState)));
+
+        Assert.Equal([TrayEngineState.Stopped, TrayEngineState.Transitioning], receivedA);
+        Assert.Equal([TrayEngineState.Transitioning], receivedB);
+
+        subA.Dispose();
+        store.PublishUnavailable();
+
+        Assert.Equal([TrayEngineState.Stopped, TrayEngineState.Transitioning], receivedA);
+        Assert.Equal([TrayEngineState.Transitioning, TrayEngineState.Stopped], receivedB);
+    }
+
+    [Fact]
+    public async Task ContainersViewModel_RefreshSyncsRunningStateToTrayAndWorkbenchHeader()
+    {
+        FakeDockerApiClient docker = new();
+        using var harness = CreateHarness(isElevated: true, docker);
+
+        Assert.Equal(TrayEngineState.Stopped, harness.Workbench.Tray.EngineState);
+        Assert.StartsWith("Stopped", harness.Workbench.StatusSubtitle, StringComparison.Ordinal);
+
+        await harness.Workbench.Containers.RefreshContainersAsync();
+
+        Assert.Equal(TrayEngineState.Running, harness.Workbench.Tray.EngineState);
+        Assert.StartsWith("Running", harness.Workbench.StatusSubtitle, StringComparison.Ordinal);
+        Assert.Single(harness.Workbench.Tray.Services);
+        Assert.Single(harness.Workbench.Containers.RunningContainers);
+    }
+
+    [Fact]
+    public async Task TrayRefresh_PropagatesContainersReactivelyToContainersViewModel()
+    {
+        FakeDockerApiClient docker = new();
+        using var harness = CreateHarness(isElevated: true, docker);
+
+        await harness.Workbench.Tray.RefreshStateAsync();
+
+        Assert.Single(harness.Workbench.Containers.RunningContainers);
+        Assert.Single(harness.Workbench.Containers.StoppedContainers);
+        Assert.Contains("Docker 29.5.3", harness.Workbench.StatusSubtitle, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task MultiTcpPorts_ProduceDropdownTargetsExcludingUdpAndFormattedLabels()
     {
         FakeDockerApiClient docker = new() { MultiPortWeb = true };
@@ -302,6 +355,13 @@ public sealed class WorkbenchTests
 
         harness.Workbench = new WorkbenchViewModel(trayVm, containersVm, lanPortsVm, maintenanceVm, settingsVm);
         return harness;
+    }
+
+    private sealed class RecordingObserver<T>(Action<T> onNext) : IObserver<T>
+    {
+        public void OnNext(T value) => onNext(value);
+        public void OnError(Exception error) { }
+        public void OnCompleted() { }
     }
 
     private sealed class TestHarness : IDisposable

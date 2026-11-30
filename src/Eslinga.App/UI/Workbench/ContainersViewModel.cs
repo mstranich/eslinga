@@ -68,6 +68,9 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
     private readonly Action<Action> _uiPost;
 
     private readonly List<DockerContainerSummaryDto> _allContainers = [];
+    private readonly IDisposable _stateSubscription;
+    private IReadOnlyList<DockerContainerSummaryDto>? _lastAppliedContainers;
+    private string? _lastAppliedLanAddress;
     private CancellationTokenSource? _selectionStreamCts;
     private ContainerListItem? _selectedContainer;
     private string _searchText = string.Empty;
@@ -102,6 +105,7 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         _uiPost = uiPost ?? (action => action());
 
         L.PropertyChanged += (_, _) => _uiPost(OnLocalizationChanged);
+        _stateSubscription = _trayVm.StateObservable.Subscribe(new DelegateObserver<EngineStateSnapshot>(OnStateSnapshot));
     }
 
     public LocalizationService L => _trayVm.L;
@@ -300,13 +304,15 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
                 .ListContainersAsync(all: true, cancellationToken)
                 .ConfigureAwait(false);
 
-            _uiPost(() =>
+            bool needsFullState = _trayVm.EngineState == TrayEngineState.Stopped ||
+                                  string.IsNullOrWhiteSpace(_trayVm.StateStore.Current.DockerVersion);
+
+            _trayVm.StateStore.PublishContainers(items);
+
+            if (needsFullState)
             {
-                _allContainers.Clear();
-                _allContainers.AddRange(items);
-                StatusMessage = null;
-                ApplyListFilter();
-            });
+                _ = _trayVm.RefreshStateAsync(cancellationToken);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -315,12 +321,6 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         {
             _logger.Debug(LogChannel.App, "containers", $"Container list refresh failed: {ex.Message}");
             _trayVm.ReportEngineUnavailable();
-            _uiPost(() =>
-            {
-                _allContainers.Clear();
-                ApplyListFilter();
-                StatusMessage = L.EngineUnavailableHint;
-            });
         }
         finally
         {
@@ -425,7 +425,52 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
+        _stateSubscription.Dispose();
         CancelActiveSelectionStreams();
+    }
+
+    private void OnStateSnapshot(EngineStateSnapshot snapshot)
+    {
+        _uiPost(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (snapshot.EngineState == TrayEngineState.Stopped)
+            {
+                _lastAppliedContainers = null;
+                _lastAppliedLanAddress = null;
+                if (_allContainers.Count > 0 || !string.Equals(StatusMessage, L.EngineUnavailableHint, StringComparison.Ordinal))
+                {
+                    _allContainers.Clear();
+                    ApplyListFilter();
+                    StatusMessage = L.EngineUnavailableHint;
+                }
+
+                return;
+            }
+
+            if (snapshot.UpdatedAtUtc == default ||
+                snapshot.EngineState is not (TrayEngineState.Running or TrayEngineState.Warning))
+            {
+                return;
+            }
+
+            if (ReferenceEquals(_lastAppliedContainers, snapshot.Containers) &&
+                string.Equals(_lastAppliedLanAddress, snapshot.LanAddress, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _lastAppliedContainers = snapshot.Containers;
+            _lastAppliedLanAddress = snapshot.LanAddress;
+            _allContainers.Clear();
+            _allContainers.AddRange(snapshot.Containers);
+            StatusMessage = null;
+            ApplyListFilter();
+        });
     }
 
     private async Task ExecuteContainerActionAsync(
@@ -448,7 +493,6 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         {
             using IDockerApiClient client = _dockerClientFactory(_getConfig());
             await action(client, target.Id, cancellationToken).ConfigureAwait(false);
-            await RefreshContainersAsync(cancellationToken).ConfigureAwait(false);
             await _trayVm.RefreshStateAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

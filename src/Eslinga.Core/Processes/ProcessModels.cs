@@ -73,4 +73,5 @@ public sealed class ProcessExecutionException : Exception
 public interface IProcessRunner
 {
     Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken = default);
+    void StartDetached(ProcessRunRequest request) { }
 }

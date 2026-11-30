@@ -63,6 +63,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
     private int _totalContainers;
     private int _tcpCount;
     private int _udpCount;
+    private bool _isConstructing;
     private ILanExposureCoordinator? _lanCoordinator;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -102,10 +103,20 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
 
         _lanExposureEnabled = initialConfig.Config.LanExposure.Enabled;
         L.PropertyChanged += (_, _) => _uiPost(UpdateLocalizedPresentation);
-        UpdateLocalizedPresentation();
+        _isConstructing = true;
+        try
+        {
+            StateStore.Subscribe(new DelegateObserver<EngineStateSnapshot>(OnStateSnapshot));
+        }
+        finally
+        {
+            _isConstructing = false;
+        }
     }
 
     public LocalizationService L { get; }
+    public EngineStateStore StateStore { get; } = new();
+    public IObservable<EngineStateSnapshot> StateObservable => StateStore;
 
     internal ConfigLoadResult CurrentConfig => _config;
     internal string? LanAddress => _lanAddress;
@@ -131,21 +142,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         }
     }
 
-    internal void ReportEngineUnavailable()
-    {
-        _uiPost(() =>
-        {
-            _dockerVersion = null;
-            _runningContainers = 0;
-            _totalContainers = 0;
-            _tcpCount = 0;
-            _udpCount = 0;
-            Services.Clear();
-            EngineState = TrayEngineState.Stopped;
-            OnPropertyChanged(nameof(ShowEmptyServicesMessage));
-            UpdateLocalizedPresentation();
-        });
-    }
+    internal void ReportEngineUnavailable() => StateStore.PublishUnavailable();
 
     /// <summary>
     /// Shown strictly when the current process runs elevated via UAC.
@@ -286,17 +283,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
             DockerEngineStatus status = await docker.GetEngineStatusAsync(cancellationToken).ConfigureAwait(false);
             if (!status.IsAvailable)
             {
-                _uiPost(() =>
-                {
-                    _dockerVersion = null;
-                    _runningContainers = 0;
-                    _totalContainers = 0;
-                    Services.Clear();
-                    _tcpCount = 0;
-                    _udpCount = 0;
-                    EngineState = TrayEngineState.Stopped;
-                    OnPropertyChanged(nameof(ShowEmptyServicesMessage));
-                });
+                StateStore.PublishUnavailable();
                 return;
             }
 
@@ -311,32 +298,23 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
                 lanSnapshot = await tempCoord.ReconcileOnceAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            List<FlyoutServiceItem> nextServices = BuildServiceItems(containers, lanSnapshot);
             int tcpCount = lanSnapshot?.Bindings.Count(static b => b.Key.Protocol == LanProtocol.Tcp && b.Status == LanPortBindingStatus.Active)
-                ?? CountDeclaredLanPorts(containers, "tcp");
+                ?? EngineStateStore.CountDeclaredLanPorts(containers, "tcp");
             int udpCount = lanSnapshot?.Bindings.Count(static b => b.Key.Protocol == LanProtocol.Udp && b.Status == LanPortBindingStatus.Active)
-                ?? CountDeclaredLanPorts(containers, "udp");
+                ?? EngineStateStore.CountDeclaredLanPorts(containers, "udp");
             bool hasPortIssues = lanSnapshot?.Bindings.Any(static b => b.Status != LanPortBindingStatus.Active) == true;
 
-            _uiPost(() =>
-            {
-                _dockerVersion = status.DockerVersion;
-                _lanAddress = lanSnapshot?.ListenAddress ?? _lanAddress;
-                _runningContainers = status.ContainersRunning;
-                _totalContainers = status.ContainersTotal;
-                _tcpCount = tcpCount;
-                _udpCount = udpCount;
-
-                Services.Clear();
-                foreach (FlyoutServiceItem item in nextServices)
-                {
-                    Services.Add(item);
-                }
-
-                EngineState = hasPortIssues ? TrayEngineState.Warning : TrayEngineState.Running;
-                OnPropertyChanged(nameof(ShowEmptyServicesMessage));
-                UpdateLocalizedPresentation();
-            });
+            StateStore.Publish(new EngineStateSnapshot(
+                EngineState: hasPortIssues ? TrayEngineState.Warning : TrayEngineState.Running,
+                DockerVersion: status.DockerVersion,
+                LanAddress: lanSnapshot?.ListenAddress ?? _lanAddress,
+                Containers: containers,
+                LanSnapshot: lanSnapshot,
+                RunningContainers: status.ContainersRunning,
+                TotalContainers: status.ContainersTotal,
+                TcpCount: tcpCount,
+                UdpCount: udpCount,
+                UpdatedAtUtc: DateTimeOffset.UtcNow));
         }
         catch (OperationCanceledException)
         {
@@ -345,13 +323,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             _logger.Debug(LogChannel.App, "tray", $"Engine refresh failed: {ex.Message}");
-            _uiPost(() =>
-            {
-                _dockerVersion = null;
-                Services.Clear();
-                EngineState = TrayEngineState.Stopped;
-                OnPropertyChanged(nameof(ShowEmptyServicesMessage));
-            });
+            StateStore.PublishUnavailable();
         }
     }
 
@@ -610,7 +582,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
 
         IsBusy = true;
         StatusBannerMessage = null;
-        _uiPost(() => EngineState = TrayEngineState.Transitioning);
+        StateStore.PublishTransitioning();
 
         try
         {
@@ -621,11 +593,8 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             _logger.Error(LogChannel.Start, "tray", ex.Message);
-            _uiPost(() =>
-            {
-                StatusBannerMessage = L.StatusOperationFailed(ex.Message);
-                EngineState = TrayEngineState.Warning;
-            });
+            _uiPost(() => StatusBannerMessage = L.StatusOperationFailed(ex.Message));
+            StateStore.PublishWarning();
         }
         finally
         {
@@ -661,13 +630,50 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
     }
 
     private void OnLanSnapshotChanged(LanExposureSnapshot snapshot)
-        => _uiPost(() => ApplyLanSnapshot(snapshot));
+        => ApplyLanSnapshot(snapshot);
 
     private void ApplyLanSnapshot(LanExposureSnapshot snapshot)
     {
-        _lanAddress = snapshot.ListenAddress ?? _lanAddress;
-        _tcpCount = snapshot.Bindings.Count(static b => b.Key.Protocol == LanProtocol.Tcp && b.Status == LanPortBindingStatus.Active);
-        _udpCount = snapshot.Bindings.Count(static b => b.Key.Protocol == LanProtocol.Udp && b.Status == LanPortBindingStatus.Active);
+        int tcpCount = snapshot.Bindings.Count(static b => b.Key.Protocol == LanProtocol.Tcp && b.Status == LanPortBindingStatus.Active);
+        int udpCount = snapshot.Bindings.Count(static b => b.Key.Protocol == LanProtocol.Udp && b.Status == LanPortBindingStatus.Active);
+        bool hasPortIssues = snapshot.Bindings.Any(static b => b.Status != LanPortBindingStatus.Active);
+        StateStore.PublishLanSnapshot(snapshot, tcpCount, udpCount, hasPortIssues);
+    }
+
+    private void OnStateSnapshot(EngineStateSnapshot snapshot)
+    {
+        if (_isConstructing)
+        {
+            ApplySnapshot(snapshot);
+            return;
+        }
+
+        _uiPost(() => ApplySnapshot(snapshot));
+    }
+
+    private void ApplySnapshot(EngineStateSnapshot snapshot)
+    {
+        _dockerVersion = snapshot.DockerVersion;
+        _lanAddress = snapshot.EngineState == TrayEngineState.Stopped
+            ? null
+            : snapshot.LanAddress ?? _lanAddress;
+        _runningContainers = snapshot.RunningContainers;
+        _totalContainers = snapshot.TotalContainers;
+        _tcpCount = snapshot.TcpCount;
+        _udpCount = snapshot.UdpCount;
+
+        List<FlyoutServiceItem> nextServices = snapshot.Containers.Count > 0
+            ? BuildServiceItems(snapshot.Containers, snapshot.LanSnapshot)
+            : [];
+
+        Services.Clear();
+        foreach (FlyoutServiceItem item in nextServices)
+        {
+            Services.Add(item);
+        }
+
+        EngineState = snapshot.EngineState;
+        OnPropertyChanged(nameof(ShowEmptyServicesMessage));
         UpdateLocalizedPresentation();
     }
 
@@ -775,16 +781,6 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         }
 
         return items;
-    }
-
-    private static int CountDeclaredLanPorts(IReadOnlyList<DockerContainerSummaryDto> containers, string protocol)
-    {
-        return containers
-            .Where(static c => c.IsRunning)
-            .SelectMany(static c => c.Ports ?? [])
-            .Count(p => p.PublicPort is > 0 &&
-                        (string.IsNullOrWhiteSpace(p.Ip) || p.Ip is "0.0.0.0" or "::") &&
-                        string.Equals(string.IsNullOrWhiteSpace(p.Type) ? "tcp" : p.Type, protocol, StringComparison.OrdinalIgnoreCase));
     }
 
     private static EslingaConfig CloneWithLanEnabled(EslingaConfig current, bool enabled)

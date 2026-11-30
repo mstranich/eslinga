@@ -11,6 +11,7 @@ namespace Eslinga.App.UI.Workbench;
 public sealed class WorkbenchViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly Action<Action> _uiPost;
+    private readonly IDisposable _stateSubscription;
     private TrayEngineState _lastObservedEngineState;
     private int _activeTabIndex;
     private bool _disposed;
@@ -35,7 +36,7 @@ public sealed class WorkbenchViewModel : INotifyPropertyChanged, IDisposable
 
         L.PropertyChanged += OnLocalizationChanged;
         Tray.PropertyChanged += OnTrayPropertyChanged;
-        Tray.StateVisualChanged += OnTrayStateVisualChanged;
+        _stateSubscription = Tray.StateObservable.Subscribe(new DelegateObserver<EngineStateSnapshot>(OnStateSnapshot));
         Containers.RunningContainers.CollectionChanged += OnCountsCollectionChanged;
         Containers.StoppedContainers.CollectionChanged += OnCountsCollectionChanged;
         LanPorts.Rows.CollectionChanged += OnCountsCollectionChanged;
@@ -129,7 +130,7 @@ public sealed class WorkbenchViewModel : INotifyPropertyChanged, IDisposable
         _disposed = true;
         L.PropertyChanged -= OnLocalizationChanged;
         Tray.PropertyChanged -= OnTrayPropertyChanged;
-        Tray.StateVisualChanged -= OnTrayStateVisualChanged;
+        _stateSubscription.Dispose();
         Containers.RunningContainers.CollectionChanged -= OnCountsCollectionChanged;
         Containers.StoppedContainers.CollectionChanged -= OnCountsCollectionChanged;
         LanPorts.Rows.CollectionChanged -= OnCountsCollectionChanged;
@@ -138,13 +139,19 @@ public sealed class WorkbenchViewModel : INotifyPropertyChanged, IDisposable
         EngineMaintenance.Dispose();
     }
 
-    private void OnTrayStateVisualChanged()
+    private void OnStateSnapshot(EngineStateSnapshot snapshot)
     {
-        TrayEngineState current = Tray.EngineState;
+        TrayEngineState current = snapshot.EngineState;
         TrayEngineState previous = _lastObservedEngineState;
         _lastObservedEngineState = current;
 
-        if (current == TrayEngineState.Running && previous != TrayEngineState.Running)
+        _uiPost(() =>
+        {
+            OnPropertyChanged(nameof(StatusSubtitle));
+            OnPropertyChanged(nameof(FooterCounts));
+        });
+
+        if (current == TrayEngineState.Running && previous != TrayEngineState.Running && _activeTabIndex is 1 or 2)
         {
             _ = RefreshActiveTabAsync();
         }

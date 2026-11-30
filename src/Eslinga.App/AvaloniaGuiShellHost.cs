@@ -238,6 +238,12 @@ internal sealed class AvaloniaGuiShellHost
 
     private static void PostToUi(Action action)
     {
+        if (Application.Current is null)
+        {
+            action();
+            return;
+        }
+
         if (Dispatcher.UIThread.CheckAccess())
         {
             action();
