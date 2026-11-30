@@ -100,6 +100,30 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
 
     public LocalizationService L { get; }
 
+    internal ConfigLoadResult CurrentConfig => _config;
+    internal string? LanAddress => _lanAddress;
+    internal ILanExposureCoordinator? ActiveLanCoordinator => _lanCoordinator;
+
+    internal void UpdateConfigSnapshot(ConfigLoadResult updatedConfig)
+    {
+        _config = updatedConfig ?? throw new ArgumentNullException(nameof(updatedConfig));
+        _uiPost(() =>
+        {
+            LanExposureEnabled = updatedConfig.Config.LanExposure.Enabled;
+            UpdateLocalizedPresentation();
+        });
+    }
+
+    internal bool RequestElevationForAction(string elevatedAction) => EnsureElevatedOrRelaunch(elevatedAction);
+
+    internal void CopyText(string text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            _clipboardCopy?.Invoke(text);
+        }
+    }
+
     /// <summary>
     /// Shown strictly when the current process runs elevated via UAC.
     /// </summary>
@@ -472,6 +496,32 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
                 break;
             case "disable-lan":
                 await ToggleLanExposureAsync(false, cancellationToken).ConfigureAwait(false);
+                break;
+            case "lan-resync":
+                _uiPost(() => OpenFullWindow("lan"));
+                if (_lanCoordinator is not null)
+                {
+                    await _lanCoordinator.StartAsync(cancellationToken).ConfigureAwait(false);
+                    await _lanCoordinator.ReconcileOnceAsync(cancellationToken).ConfigureAwait(false);
+                    await RefreshStateAsync(cancellationToken).ConfigureAwait(false);
+                }
+                break;
+            case "lan-clear":
+                _uiPost(() => OpenFullWindow("lan"));
+                if (_lanCoordinator is not null)
+                {
+                    await _lanCoordinator.ClearAsync(cancellationToken).ConfigureAwait(false);
+                    await RefreshStateAsync(cancellationToken).ConfigureAwait(false);
+                }
+                break;
+            case "open-engine":
+                _uiPost(() => OpenFullWindow("engine"));
+                break;
+            case "open-lan":
+                _uiPost(() => OpenFullWindow("lan"));
+                break;
+            case "open-containers":
+                _uiPost(() => OpenFullWindow("containers"));
                 break;
         }
     }

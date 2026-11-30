@@ -31,6 +31,47 @@ public sealed class LocalizationTests
 
         Assert.Equal(ResolvedLanguage.Spanish, service.CurrentLanguage);
         Assert.Equal("Exponer puertos en la red local", service.LanExposureTitle);
+        Assert.Equal("1 Contenedores", service.TabContainers);
+        Assert.Equal("2 Puertos LAN", service.TabLanPorts);
+        Assert.Equal("3 Motor y Mantenimiento", service.TabEngineMaintenance);
+        Assert.Equal("4 Configuración", service.TabSettings);
+        Assert.Equal("Eslinga v0.1", service.FooterVersion);
         Assert.True(notifications > 0);
+    }
+
+    [Fact]
+    public void WorkbenchStrings_NeverExposeInternalJargonInEitherLanguage()
+    {
+        string[] forbiddenTerms = ["Proxy C#", "Avalonia", "vNext", "netsh", "COM ", "COM)"];
+
+        foreach (AppLanguagePreference pref in new[] { AppLanguagePreference.Spanish, AppLanguagePreference.English })
+        {
+            LocalizationService service = new(pref);
+            string[] visibleStrings =
+            [
+                service.AppTitle,
+                service.FooterVersion,
+                service.TabContainers,
+                service.TabLanPorts,
+                service.TabEngineMaintenance,
+                service.TabSettings,
+                service.LanExposureTitle,
+                service.LanExposureDescription,
+                service.AutostartTitle,
+                service.AutostartDescription,
+                service.InstallRepairDesc,
+                service.UpdateDesc,
+                service.UninstallDesc,
+                service.LanReadOnlyHint
+            ];
+
+            foreach (string text in visibleStrings)
+            {
+                foreach (string forbidden in forbiddenTerms)
+                {
+                    Assert.DoesNotContain(forbidden, text, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
     }
 }

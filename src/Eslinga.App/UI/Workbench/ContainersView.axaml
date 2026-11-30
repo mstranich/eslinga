@@ -1,0 +1,480 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wb="using:Eslinga.App.UI.Workbench"
+             x:Class="Eslinga.App.UI.Workbench.ContainersView"
+             x:DataType="wb:ContainersViewModel">
+
+  <UserControl.Styles>
+    <Style Selector="Button.subtab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.subtab.active">
+      <Setter Property="BorderBrush" Value="#0284C7" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ListBox.flat-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.flat-list ListBoxItem">
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="Margin" Value="0,1" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="ListBox.log-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.log-list ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="20" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="265,*">
+    <!-- Left Sidebar: Search + RUNNING / STOPPED containers -->
+    <Border Grid.Column="0"
+            BorderThickness="0,0,1,0"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+      <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0"
+                Padding="10"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+          <TextBox Text="{Binding SearchText}"
+                   Watermark="{Binding L.SearchContainersPlaceholder}"
+                   FontSize="12" />
+        </Border>
+
+        <ScrollViewer Grid.Row="1" Padding="8">
+          <StackPanel Spacing="10">
+            <StackPanel Spacing="4" IsVisible="{Binding HasRunningContainers}">
+              <TextBlock Text="{Binding L.RunningSection}"
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         Opacity="0.65"
+                         Margin="4,2" />
+              <ListBox x:Name="RunningListBox"
+                       Classes="flat-list"
+                       ItemsSource="{Binding RunningContainers}"
+                       SelectedItem="{Binding SelectedContainer, Mode=OneWay}"
+                       SelectionChanged="OnContainerListSelectionChanged">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="wb:ContainerListItem">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <Ellipse Grid.Column="0"
+                               Width="8"
+                               Height="8"
+                               Margin="0,4,8,0"
+                               VerticalAlignment="Top"
+                               Fill="{Binding DotBrush}" />
+                      <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding StatusText}" FontSize="10" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </StackPanel>
+
+            <StackPanel Spacing="4" IsVisible="{Binding HasStoppedContainers}">
+              <TextBlock Text="{Binding L.StoppedSection}"
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         Opacity="0.65"
+                         Margin="4,2" />
+              <ListBox x:Name="StoppedListBox"
+                       Classes="flat-list"
+                       ItemsSource="{Binding StoppedContainers}"
+                       SelectedItem="{Binding SelectedContainer, Mode=OneWay}"
+                       SelectionChanged="OnContainerListSelectionChanged">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="wb:ContainerListItem">
+                    <Grid ColumnDefinitions="Auto,*">
+                      <Ellipse Grid.Column="0"
+                               Width="8"
+                               Height="8"
+                               Margin="0,4,8,0"
+                               VerticalAlignment="Top"
+                               Fill="{Binding DotBrush}" />
+                      <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding StatusText}" FontSize="10" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </StackPanel>
+
+            <TextBlock IsVisible="{Binding HasStatusMessage}"
+                       Text="{Binding StatusMessage}"
+                       FontSize="11"
+                       Opacity="0.75"
+                       TextWrapping="Wrap"
+                       Margin="4" />
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <!-- Right Detail Pane -->
+    <Grid Grid.Column="1">
+      <TextBlock IsVisible="{Binding NoSelectedContainer}"
+                 Text="{Binding L.SelectContainerHint}"
+                 FontSize="13"
+                 Opacity="0.65"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center" />
+
+      <Grid IsVisible="{Binding HasSelectedContainer}" RowDefinitions="Auto,Auto,Auto,*">
+        <!-- Container Header + Actions -->
+        <Border Grid.Row="0"
+                Padding="14,10"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,12,0">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse Width="9" Height="9" Fill="{Binding SelectedContainer.DotBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding SelectedContainer.Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <TextBlock Text="{Binding SelectedContainer.Image}" FontSize="11" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button IsEnabled="{Binding CanStartSelected}"
+                      IsVisible="{Binding CanStartSelected}"
+                      Click="OnStartClick"
+                      Padding="10,5"
+                      FontSize="12"
+                      Content="{Binding L.StartButton}" />
+              <Button IsEnabled="{Binding CanStopSelected}"
+                      IsVisible="{Binding CanStopSelected}"
+                      Click="OnStopClick"
+                      Padding="10,5"
+                      FontSize="12"
+                      Content="{Binding L.StopButton}" />
+              <Button IsEnabled="{Binding CanRestartSelected}"
+                      Click="OnRestartClick"
+                      Padding="10,5"
+                      FontSize="12"
+                      Content="{Binding L.RestartButton}" />
+              <Button IsEnabled="{Binding CanPauseSelected}"
+                      Click="OnPauseClick"
+                      Padding="10,5"
+                      FontSize="12"
+                      Content="{Binding PauseOrResumeLabel}" />
+              <Button IsVisible="{Binding CanOpenInBrowser}"
+                      Click="OnOpenBrowserClick"
+                      Padding="10,5"
+                      FontSize="12"
+                      Content="{Binding L.OpenInBrowserButton}" />
+              <Button IsEnabled="{Binding CanRemoveSelected}"
+                      Click="OnRemoveRequestClick"
+                      Padding="10,5"
+                      FontSize="12"
+                      Content="{Binding L.RemoveButton}" />
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- Inline Remove Confirmation Bar -->
+        <Border Grid.Row="1"
+                IsVisible="{Binding IsConfirmingRemove}"
+                Padding="14,8"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="{Binding L.ConfirmRemovePrompt}"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       VerticalAlignment="Center" />
+            <Button Grid.Column="1"
+                    Margin="8,0,6,0"
+                    Padding="10,4"
+                    FontSize="11"
+                    Click="OnConfirmRemoveClick"
+                    Content="{Binding L.ConfirmRemoveButton}" />
+            <Button Grid.Column="2"
+                    Padding="10,4"
+                    FontSize="11"
+                    Click="OnCancelRemoveClick"
+                    Content="{Binding L.CancelButton}" />
+          </Grid>
+        </Border>
+
+        <!-- Sub-tabs Bar -->
+        <Border Grid.Row="2"
+                Padding="10,0"
+                BorderThickness="0,0,0,1"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button Classes="subtab" Classes.active="{Binding IsSubTabLogs}" Tag="0" Click="OnSubTabClick" Content="{Binding L.SubTabLogs}" />
+            <Button Classes="subtab" Classes.active="{Binding IsSubTabPorts}" Tag="1" Click="OnSubTabClick" Content="{Binding L.SubTabLanPorts}" />
+            <Button Classes="subtab" Classes.active="{Binding IsSubTabStats}" Tag="2" Click="OnSubTabClick" Content="{Binding L.SubTabStats}" />
+            <Button Classes="subtab" Classes.active="{Binding IsSubTabEnv}" Tag="3" Click="OnSubTabClick" Content="{Binding L.SubTabEnv}" />
+            <Button Classes="subtab" Classes.active="{Binding IsSubTabConfig}" Tag="4" Click="OnSubTabClick" Content="{Binding L.SubTabConfig}" />
+            <Button Classes="subtab" Classes.active="{Binding IsSubTabLabels}" Tag="5" Click="OnSubTabClick" Content="{Binding L.SubTabLabels}" />
+          </StackPanel>
+        </Border>
+
+        <!-- Sub-tab Content -->
+        <Grid Grid.Row="3">
+          <!-- 0: Virtualized Logs -->
+          <Grid IsVisible="{Binding IsSubTabLogs}" RowDefinitions="Auto,*">
+            <Border Grid.Row="0"
+                    Padding="10,6"
+                    BorderThickness="0,0,0,1"
+                    BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                <TextBox x:Name="LogFilterBox"
+                         Grid.Column="0"
+                         Margin="0,0,10,0"
+                         FontSize="12"
+                         Text="{Binding Logs.FilterText}"
+                         Watermark="{Binding L.FilterLogsPlaceholder}" />
+                <CheckBox Grid.Column="1"
+                          Margin="0,0,10,0"
+                          FontSize="11"
+                          IsChecked="{Binding Logs.ExactMatch}"
+                          Content="{Binding L.ExactMatchLabel}" />
+                <CheckBox Grid.Column="2"
+                          Margin="0,0,10,0"
+                          FontSize="11"
+                          IsChecked="{Binding AutoScrollLogs}"
+                          Content="{Binding L.AutoScrollLabel}" />
+                <Button Grid.Column="3"
+                        Margin="0,0,6,0"
+                        Padding="8,4"
+                        FontSize="11"
+                        Click="OnCopyLogsClick"
+                        Content="{Binding L.CopyLogsButton}" />
+                <Button Grid.Column="4"
+                        Padding="8,4"
+                        FontSize="11"
+                        Click="OnClearLogsClick"
+                        Content="{Binding L.ClearLogsButton}" />
+              </Grid>
+            </Border>
+
+            <Grid Grid.Row="1">
+              <TextBlock IsVisible="{Binding Logs.IsEmpty}"
+                         Text="{Binding L.NoLogsYet}"
+                         FontSize="12"
+                         Opacity="0.6"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+              <ListBox x:Name="LogsListBox"
+                       Classes="log-list"
+                       IsVisible="{Binding !Logs.IsEmpty}"
+                       ItemsSource="{Binding Logs.FilteredLines}"
+                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                       FontSize="12">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                  </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="wb:LogLineItem">
+                    <Border Background="{Binding RowBackground}" Padding="10,2">
+                      <Grid ColumnDefinitions="Auto,Auto,*">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding TimestampText}"
+                                   Opacity="0.55"
+                                   Margin="0,0,8,0"
+                                   FontSize="11" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding StreamTag}"
+                                   Foreground="{Binding StreamForeground}"
+                                   Margin="0,0,8,0"
+                                   FontWeight="SemiBold"
+                                   FontSize="11" />
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding Text}"
+                                   TextWrapping="NoWrap"
+                                   FontSize="12" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </Grid>
+
+          <!-- 1: Container LAN Ports -->
+          <Border IsVisible="{Binding IsSubTabPorts}" Padding="14">
+            <Grid>
+              <TextBlock IsVisible="{Binding !HasPortItems}"
+                         Text="{Binding L.NoItemsLabel}"
+                         Opacity="0.6"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+              <ScrollViewer IsVisible="{Binding HasPortItems}">
+                <ItemsControl ItemsSource="{Binding SelectedPortItems}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="wb:ContainerPortRow">
+                      <Border Margin="0,0,0,6"
+                              Padding="10,8"
+                              CornerRadius="4"
+                              BorderThickness="1"
+                              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                              Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+                        <Grid ColumnDefinitions="85,85,70,*,Auto">
+                          <TextBlock Grid.Column="0" Text="{Binding PrivatePort}" FontSize="12" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding PublicPort}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="2" Text="{Binding Protocol}" FontSize="11" Opacity="0.8" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="3" Text="{Binding LanAddress}" FontSize="12" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+                            <Button IsVisible="{Binding HasBrowserUrl}"
+                                    Padding="8,4"
+                                    FontSize="11"
+                                    Click="OnOpenContainerPortClick"
+                                    Content="{Binding OpenLabel}" />
+                            <Button Padding="8,4"
+                                    FontSize="11"
+                                    Click="OnCopyContainerPortClick"
+                                    Content="{Binding CopyLabel}" />
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+
+          <!-- 2: Live Stats -->
+          <Border IsVisible="{Binding IsSubTabStats}" Padding="16">
+            <StackPanel Spacing="12" MaxWidth="520" HorizontalAlignment="Left">
+              <TextBlock IsVisible="{Binding !SelectedContainer.IsRunning}"
+                         Text="{Binding L.StatsStoppedHint}"
+                         FontSize="12"
+                         Opacity="0.7" />
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                <Border Grid.Row="0" Grid.Column="0"
+                        Margin="0,0,8,8"
+                        Padding="12"
+                        CornerRadius="6"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                        Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding L.StatsCpuLabel}" FontSize="11" Opacity="0.7" />
+                    <TextBlock Text="{Binding StatsCpuText}" FontSize="20" FontWeight="SemiBold" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Row="0" Grid.Column="1"
+                        Margin="8,0,0,8"
+                        Padding="12"
+                        CornerRadius="6"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                        Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding L.StatsMemoryLabel}" FontSize="11" Opacity="0.7" />
+                    <TextBlock Text="{Binding StatsMemoryText}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Grid.Column="0"
+                        Margin="0,8,8,0"
+                        Padding="12"
+                        CornerRadius="6"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                        Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding L.StatsNetworkRxLabel}" FontSize="11" Opacity="0.7" />
+                    <TextBlock Text="{Binding StatsNetworkRxText}" FontSize="16" FontWeight="SemiBold" />
+                  </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Grid.Column="1"
+                        Margin="8,8,0,0"
+                        Padding="12"
+                        CornerRadius="6"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+                        Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding L.StatsNetworkTxLabel}" FontSize="11" Opacity="0.7" />
+                    <TextBlock Text="{Binding StatsNetworkTxText}" FontSize="16" FontWeight="SemiBold" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- 3: Env -->
+          <Grid IsVisible="{Binding IsSubTabEnv}">
+            <TextBlock IsVisible="{Binding !HasEnvItems}" Text="{Binding L.NoItemsLabel}" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ListBox Classes="log-list" IsVisible="{Binding HasEnvItems}" ItemsSource="{Binding EnvItems}">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="wb:KeyValueRow">
+                  <Border Background="{Binding RowBackground}" Padding="12,5">
+                    <Grid ColumnDefinitions="240,*">
+                      <TextBlock Grid.Column="0" Text="{Binding Key}" FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12" FontWeight="SemiBold" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12" TextWrapping="Wrap" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+
+          <!-- 4: Config -->
+          <Grid IsVisible="{Binding IsSubTabConfig}">
+            <TextBlock IsVisible="{Binding !HasConfigItems}" Text="{Binding L.NoItemsLabel}" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ListBox Classes="log-list" IsVisible="{Binding HasConfigItems}" ItemsSource="{Binding ConfigItems}">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="wb:KeyValueRow">
+                  <Border Background="{Binding RowBackground}" Padding="12,5">
+                    <Grid ColumnDefinitions="180,*">
+                      <TextBlock Grid.Column="0" Text="{Binding Key}" FontSize="12" FontWeight="SemiBold" Opacity="0.8" Margin="0,0,12,0" />
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12" TextWrapping="Wrap" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+
+          <!-- 5: Labels -->
+          <Grid IsVisible="{Binding IsSubTabLabels}">
+            <TextBlock IsVisible="{Binding !HasLabelItems}" Text="{Binding L.NoItemsLabel}" Opacity="0.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ListBox Classes="log-list" IsVisible="{Binding HasLabelItems}" ItemsSource="{Binding LabelItems}">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="wb:KeyValueRow">
+                  <Border Background="{Binding RowBackground}" Padding="12,5">
+                    <Grid ColumnDefinitions="260,*">
+                      <TextBlock Grid.Column="0" Text="{Binding Key}" FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12" FontWeight="SemiBold" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="Consolas, Cascadia Mono, Courier New" FontSize="12" TextWrapping="Wrap" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

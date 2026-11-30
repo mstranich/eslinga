@@ -1,0 +1,124 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wb="using:Eslinga.App.UI.Workbench"
+             x:Class="Eslinga.App.UI.Workbench.LanPortsView"
+             x:DataType="wb:LanPortsViewModel">
+
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <!-- Toolbar -->
+    <Border Grid.Row="0"
+            Padding="16,10"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{Binding L.LanListenAddressLabel}" FontSize="12" Opacity="0.7" />
+            <TextBlock Text="{Binding ListenAddressText}" FontSize="12" FontWeight="SemiBold" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{Binding L.LanLastReconciledLabel}" FontSize="12" Opacity="0.7" />
+            <TextBlock Text="{Binding LastReconciledText}" FontSize="12" FontWeight="SemiBold" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <Button IsEnabled="{Binding CanManageRules}"
+                  Click="OnResyncClick"
+                  Padding="12,5"
+                  FontSize="12"
+                  Content="{Binding L.ResyncButton}" />
+          <Button IsEnabled="{Binding CanManageRules}"
+                  Click="OnClearRulesClick"
+                  Padding="12,5"
+                  FontSize="12"
+                  Content="{Binding L.ClearRulesButton}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Non-elevated notice -->
+    <Border Grid.Row="1"
+            IsVisible="{Binding ShowReadOnlyElevationHint}"
+            Padding="16,6"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+      <TextBlock Text="{Binding L.LanReadOnlyHint}" FontSize="11" Opacity="0.85" />
+    </Border>
+
+    <!-- Column Headers -->
+    <Border Grid.Row="2"
+            Padding="16,8"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <Grid ColumnDefinitions="180,75,75,80,130,*,120,140">
+        <TextBlock Grid.Column="0" Text="{Binding L.ColContainer}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <TextBlock Grid.Column="1" Text="{Binding L.ColInternalPort}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <TextBlock Grid.Column="2" Text="{Binding L.ColExternalPort}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <TextBlock Grid.Column="3" Text="{Binding L.ColProtocol}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <TextBlock Grid.Column="4" Text="{Binding L.ColListenAddress}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <TextBlock Grid.Column="5" Text="{Binding L.ColFirewallRule}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <TextBlock Grid.Column="6" Text="{Binding L.ColStatus}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+        <TextBlock Grid.Column="7" Text="{Binding L.ColActions}" FontSize="11" FontWeight="SemiBold" Opacity="0.7" />
+      </Grid>
+    </Border>
+
+    <!-- Table Body -->
+    <Grid Grid.Row="3">
+      <TextBlock IsVisible="{Binding NoRows}"
+                 Text="{Binding L.NoLanPortsMessage}"
+                 FontSize="13"
+                 Opacity="0.65"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center" />
+
+      <ListBox IsVisible="{Binding HasRows}"
+               ItemsSource="{Binding Rows}"
+               Background="Transparent"
+               BorderThickness="0">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="wb:LanPortRowItem">
+            <Grid ColumnDefinitions="180,75,75,80,130,*,120,140" Margin="4,3">
+              <TextBlock Grid.Column="0" Text="{Binding ContainerName}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="1" Text="{Binding PrivatePort}" FontSize="12" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="2" Text="{Binding PublicPort}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Border Grid.Column="3"
+                      HorizontalAlignment="Left"
+                      VerticalAlignment="Center"
+                      CornerRadius="4"
+                      Padding="6,2"
+                      BorderThickness="1"
+                      BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                <TextBlock Text="{Binding ProtocolText}" FontSize="10" FontWeight="SemiBold" />
+              </Border>
+              <TextBlock Grid.Column="4" Text="{Binding ListenAddress}" FontSize="12" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="5" Text="{Binding FirewallRuleName}" FontSize="11" Opacity="0.8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+              <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Ellipse Width="7" Height="7" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding StatusText}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <StackPanel Grid.Column="7" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button IsVisible="{Binding HasBrowserUrl}"
+                        Padding="8,3"
+                        FontSize="11"
+                        Click="OnOpenRowClick"
+                        Content="{Binding OpenLabel}" />
+                <Button Padding="8,3"
+                        FontSize="11"
+                        Click="OnCopyRowClick"
+                        Content="{Binding CopyLabel}" />
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -1,5 +1,5 @@
 ---
-status: planned
+status: complete
 created: 2026-11-28
 priority: medium
 tags:
@@ -14,9 +14,14 @@ depends_on:
 - 004-native-lan-port-proxy-and-firewall
 - 005-avalonia-tray-and-flyout-shell
 created_at: 2026-11-28T16:06:33.174636500Z
-updated_at: 2026-11-28T16:06:33.174636500Z
+updated_at: 2026-11-30T17:39:29.830938800Z
+completed_at: 2026-11-30T17:39:29.830938800Z
+transitions:
+- status: in-progress
+  at: 2026-11-30T17:31:29.489914400Z
+- status: complete
+  at: 2026-11-30T17:39:29.830938800Z
 ---
-
 # Ventana principal Avalonia estilo Sidekick: contenedores, puertos y mantenimiento
 
 ## Overview
@@ -54,21 +59,22 @@ Depende de `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client`,
 
 ## Plan
 
-- [ ] Construir el shell de `MainWindow` con navegación por pestañas (`1`–`4`), tema claro/oscuro, indicador condicional `Admin` y barra inferior compacta localizada (`ES`/`EN`).
-- [ ] Implementar la vista maestro-detalle `ContainersView` con lista `RUNNING`/`STOPPED`, sub-pestañas y visor virtualizado de `Logs` con filtro `exact` y copia.
-- [ ] Implementar `LanPortsView` mostrando enlaces TCP/UDP activos, estado de Firewall y acciones de resincronización/limpieza con textos claros para el usuario.
-- [ ] Implementar `EngineMaintenanceView` con asistentes de instalación, actualización con backup y desinstalación segura más visor de logs del sistema.
-- [ ] Implementar `SettingsView` con selector de idioma (`Automático` / `Español` / `English`), validación de `etc/config.json` y avisos contextuales.
-- [ ] Verificar liberación de recursos al cerrar la ventana principal (manteniendo la app viva en la bandeja de `005-avalonia-tray-and-flyout-shell`).
+- [x] Construir el shell de `MainWindow` con navegación por pestañas (`1`–`4`), tema claro/oscuro, indicador condicional `Admin` y barra inferior compacta localizada (`ES`/`EN`).
+- [x] Implementar la vista maestro-detalle `ContainersView` con lista `RUNNING`/`STOPPED`, sub-pestañas y visor virtualizado de `Logs` con filtro `exact` y copia.
+- [x] Implementar `LanPortsView` mostrando enlaces TCP/UDP activos, estado de Firewall y acciones de resincronización/limpieza con textos claros para el usuario.
+- [x] Implementar `EngineMaintenanceView` con asistentes de instalación, actualización con backup y desinstalación segura más visor de logs del sistema.
+- [x] Implementar `SettingsView` con selector de idioma (`Automático` / `Español` / `English`), validación de `etc/config.json` y avisos contextuales.
+- [x] Verificar liberación de recursos al cerrar la ventana principal (manteniendo la app viva en la bandeja de `005-avalonia-tray-and-flyout-shell`).
 
 ## Test
 
-- [ ] Seleccionar contenedores en `RUNNING`/`STOPPED` cambia instantáneamente los logs, métricas y puertos sin bloquear el hilo de UI.
-- [ ] El filtro de logs soporta búsqueda incremental y coincidencia exacta con listas largas (>10.000 líneas) manteniendo fluidez mediante virtualización.
-- [ ] La pestaña `Puertos LAN` refleja en vivo el alta y baja de puertos TCP y UDP al iniciar o detener contenedores.
-- [ ] Cambiar el idioma en `Configuración` actualiza en caliente toda la ventana y el flyout entre Español e Inglés.
-- [ ] Al cerrar la ventana principal con `X`, la ventana se oculta/descarga y la aplicación continúa operativa en el tray sin pérdida de estado.
+- [x] Seleccionar contenedores en `RUNNING`/`STOPPED` cambia instantáneamente los logs, métricas y puertos sin bloquear el hilo de UI.
+- [x] El filtro de logs soporta búsqueda incremental y coincidencia exacta con listas largas (>10.000 líneas) manteniendo fluidez mediante virtualización.
+- [x] La pestaña `Puertos LAN` refleja en vivo el alta y baja de puertos TCP y UDP al iniciar o detener contenedores.
+- [x] Cambiar el idioma en `Configuración` actualiza en caliente toda la ventana y el flyout entre Español e Inglés.
+- [x] Al cerrar la ventana principal con `X`, la ventana se oculta/descarga y la aplicación continúa operativa en el tray sin pérdida de estado.
 
 ## Notes
 
 - La pestaña `Contenedores` y las vistas de imágenes/volúmenes extensas se mantienen enfocadas en la operatividad diaria (inspección, logs, control rápido y puertos), dejando operaciones complejas de build o compose a `docker-compose.exe` y clientes externos.
+- Implementado en `src/Eslinga.App/UI/Workbench/` (`MainWindow`, `WorkbenchViewModel`, `ContainersView`, `LanPortsView`, `EngineMaintenanceView`, `SettingsView`, `LogBufferAndFilter`), conectado a `TrayFlyoutViewModel` / `App` y verificado con `tests/Eslinga.Tests/WorkbenchTests.cs` (149/149 pruebas pasando).

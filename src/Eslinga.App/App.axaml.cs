@@ -2,16 +2,21 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Eslinga.App.UI;
+using Eslinga.App.UI.Workbench;
 
 namespace Eslinga.App;
 
 public sealed class App : Application
 {
+    private static App? _instance;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private TrayIcon? _trayIcon;
     private TrayFlyoutWindow? _flyoutWindow;
+    private MainWindow? _mainWindow;
+    private WorkbenchViewModel? _mainWindowVm;
     private NativeMenuItem? _startMenuItem;
     private NativeMenuItem? _stopMenuItem;
     private NativeMenuItem? _restartMenuItem;
@@ -19,11 +24,48 @@ public sealed class App : Application
     private NativeMenuItem? _exitMenuItem;
 
     internal static TrayFlyoutViewModel? StartupViewModel { get; set; }
+    internal static Func<WorkbenchViewModel>? WorkbenchFactory { get; set; }
     internal static Action? OnStartupReady { get; set; }
     internal static Action<Action>? OnRegisterActivateHandler { get; set; }
     internal static Action<Action>? OnRegisterShutdownHandler { get; set; }
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        _instance = this;
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    internal static void ApplyThemeVariant(int themeIndex)
+    {
+        if (_instance is null)
+        {
+            return;
+        }
+
+        _instance.RequestedThemeVariant = themeIndex switch
+        {
+            1 => ThemeVariant.Light,
+            2 => ThemeVariant.Dark,
+            _ => ThemeVariant.Default
+        };
+    }
+
+    internal static void CopyToClipboard(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(async () =>
+        {
+            Window? host = (Window?)_instance?._mainWindow ?? _instance?._flyoutWindow;
+            if (host?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(text);
+            }
+        });
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -48,6 +90,7 @@ public sealed class App : Application
     private void SetupTray(TrayFlyoutViewModel vm)
     {
         vm.RequestExit += () => Dispatcher.UIThread.Post(ShutdownApplication);
+        vm.RequestOpenWorkbench += tab => Dispatcher.UIThread.Post(() => OpenOrActivateMainWindow(tab));
         vm.StateVisualChanged += () => Dispatcher.UIThread.Post(RefreshTrayVisuals);
         vm.L.PropertyChanged += (_, _) => Dispatcher.UIThread.Post(RefreshTrayMenuTexts);
 
@@ -139,8 +182,55 @@ public sealed class App : Application
         RefreshTrayVisuals();
     }
 
+    private void OpenOrActivateMainWindow(string? initialTab)
+    {
+        if (_flyoutWindow is { IsVisible: true })
+        {
+            _flyoutWindow.Hide();
+        }
+
+        if (_mainWindow is null)
+        {
+            if (WorkbenchFactory is null)
+            {
+                return;
+            }
+
+            _mainWindowVm = WorkbenchFactory();
+            _mainWindow = new MainWindow();
+            _mainWindow.AttachViewModel(_mainWindowVm);
+            _mainWindow.Closed += (_, _) =>
+            {
+                _mainWindowVm = null;
+                _mainWindow = null;
+            };
+        }
+
+        _mainWindowVm?.SelectTabByName(initialTab);
+
+        if (!_mainWindow.IsVisible)
+        {
+            _mainWindow.Show();
+        }
+
+        if (_mainWindow.WindowState == WindowState.Minimized)
+        {
+            _mainWindow.WindowState = WindowState.Normal;
+        }
+
+        _mainWindow.Activate();
+        _ = _mainWindowVm?.RefreshActiveTabAsync();
+    }
+
     private void ShutdownApplication()
     {
+        if (_mainWindow is not null)
+        {
+            _mainWindow.Close();
+            _mainWindow = null;
+            _mainWindowVm = null;
+        }
+
         if (_flyoutWindow is not null)
         {
             _flyoutWindow.Close();

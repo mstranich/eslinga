@@ -116,6 +116,197 @@ public sealed class LocalizationService : INotifyPropertyChanged
     public string FormatCounts(int runningContainers, int totalContainers, int tcpPorts, int udpPorts)
         => $"{runningContainers}/{totalContainers} · {tcpPorts} TCP · {udpPorts} UDP";
 
+    // Workbench shell
+    public string TabContainers => IsSpanish ? "1 Contenedores" : "1 Containers";
+    public string TabLanPorts => IsSpanish ? "2 Puertos LAN" : "2 LAN Ports";
+    public string TabEngineMaintenance => IsSpanish ? "3 Motor y Mantenimiento" : "3 Engine & Maintenance";
+    public string TabSettings => IsSpanish ? "4 Configuración" : "4 Settings";
+    public string MinimizeToTray => IsSpanish ? "Minimizar a bandeja" : "Minimize to tray";
+    public string FooterVersion => "Eslinga v0.1";
+
+    public string FormatWorkbenchCounts(int runningContainers, int totalContainers, int lanPortsCount)
+        => IsSpanish
+            ? $"{runningContainers}/{totalContainers} corriendo · {lanPortsCount} puertos LAN"
+            : $"{runningContainers}/{totalContainers} running · {lanPortsCount} LAN ports";
+
+    public string ShortcutHintsContainers => IsSpanish
+        ? "S: Start/Stop · r: Reiniciar · p: Pausar · b: Abrir en navegador · c: Copiar logs · /: Filtrar"
+        : "S: Start/Stop · r: Restart · p: Pause · b: Open in browser · c: Copy logs · /: Filter";
+
+    public string ShortcutHintsOtherTabs => IsSpanish
+        ? "1-4: Cambiar pestaña · Ctrl+R: Actualizar"
+        : "1-4: Switch tab · Ctrl+R: Refresh";
+
+    // Containers tab
+    public string RunningSection => "RUNNING";
+    public string StoppedSection => "STOPPED";
+    public string SearchContainersPlaceholder => IsSpanish ? "Filtrar contenedores..." : "Filter containers...";
+    public string SelectContainerHint => IsSpanish
+        ? "Selecciona un contenedor de la lista para ver sus registros, puertos y métricas."
+        : "Select a container from the list to inspect logs, ports, and metrics.";
+
+    public string SubTabLogs => "Logs";
+    public string SubTabLanPorts => IsSpanish ? "Puertos LAN" : "LAN Ports";
+    public string SubTabStats => "Stats";
+    public string SubTabEnv => "Env";
+    public string SubTabConfig => "Config";
+    public string SubTabLabels => "Labels";
+
+    public string PauseButton => IsSpanish ? "Pausar" : "Pause";
+    public string UnpauseButton => IsSpanish ? "Reanudar" : "Resume";
+    public string RemoveButton => IsSpanish ? "Eliminar" : "Remove";
+    public string ConfirmRemoveButton => IsSpanish ? "Confirmar eliminación" : "Confirm removal";
+    public string ConfirmRemovePrompt => IsSpanish
+        ? "¿Eliminar este contenedor de forma permanente?"
+        : "Permanently remove this container?";
+    public string CancelButton => IsSpanish ? "Cancelar" : "Cancel";
+    public string OpenInBrowserButton => IsSpanish ? "Abrir en navegador" : "Open in browser";
+
+    public string FilterLogsPlaceholder => IsSpanish ? "Filtrar registros..." : "Filter logs...";
+    public string ExactMatchLabel => IsSpanish ? "Exacto" : "Exact";
+    public string AutoScrollLabel => "Auto-scroll";
+    public string CopyLogsButton => IsSpanish ? "Copiar" : "Copy";
+    public string ClearLogsButton => IsSpanish ? "Limpiar" : "Clear";
+    public string NoLogsYet => IsSpanish ? "Sin registros para mostrar." : "No logs to display.";
+    public string NoItemsLabel => IsSpanish ? "Sin elementos disponibles." : "No items available.";
+    public string EngineUnavailableHint => IsSpanish
+        ? "El motor está detenido o no responde."
+        : "Engine is stopped or unreachable.";
+
+    public string StatsCpuLabel => "CPU";
+    public string StatsMemoryLabel => IsSpanish ? "Memoria" : "Memory";
+    public string StatsNetworkRxLabel => IsSpanish ? "Red entrada (RX)" : "Network RX";
+    public string StatsNetworkTxLabel => IsSpanish ? "Red salida (TX)" : "Network TX";
+    public string StatsStoppedHint => IsSpanish
+        ? "Las métricas en vivo están disponibles mientras el contenedor está en ejecución."
+        : "Live metrics are available while the container is running.";
+
+    // LAN Ports tab
+    public string LanListenAddressLabel => IsSpanish ? "IP LAN:" : "LAN IP:";
+    public string LanLastReconciledLabel => IsSpanish ? "Última sincronización:" : "Last sync:";
+    public string ResyncButton => IsSpanish ? "Resincronizar" : "Resync";
+    public string ClearRulesButton => IsSpanish ? "Limpiar reglas" : "Clear rules";
+    public string ColContainer => IsSpanish ? "Contenedor" : "Container";
+    public string ColInternalPort => IsSpanish ? "Interno" : "Internal";
+    public string ColExternalPort => IsSpanish ? "Externo" : "External";
+    public string ColProtocol => IsSpanish ? "Protocolo" : "Protocol";
+    public string ColListenAddress => IsSpanish ? "Dirección LAN" : "Listen IP";
+    public string ColFirewallRule => IsSpanish ? "Regla Firewall" : "Firewall Rule";
+    public string ColStatus => IsSpanish ? "Estado" : "Status";
+    public string ColActions => IsSpanish ? "Acciones" : "Actions";
+
+    public string LanStatusActive => IsSpanish ? "Activo" : "Active";
+    public string LanStatusConflict => IsSpanish ? "Conflicto" : "Conflict";
+    public string LanStatusError => "Error";
+    public string LanStatusPendingElevation => IsSpanish ? "Pendiente de permisos" : "Needs elevation";
+    public string NoLanPortsMessage => IsSpanish
+        ? "No hay puertos publicados en red local actualmente."
+        : "No container ports are currently published for LAN access.";
+    public string LanReadOnlyHint => IsSpanish
+        ? "La sincronización activa de reenvío y firewall requiere permisos de administrador."
+        : "Active forwarding and firewall synchronization requires administrator permissions.";
+
+    // Engine & Maintenance tab
+    public string StorageSectionTitle => IsSpanish ? "Almacenamiento y motor" : "Storage & Engine";
+    public string DistroDiskLabel => IsSpanish ? "Disco del sistema" : "System disk";
+    public string DataDiskLabel => IsSpanish ? "Disco de datos" : "Data disk";
+    public string MaxSizeLabel => IsSpanish ? "Máximo configurado" : "Configured limit";
+    public string EngineVersionLabel => IsSpanish ? "Versión de Docker" : "Docker version";
+    public string DiskNotCreated => IsSpanish ? "No creado todavía" : "Not created yet";
+
+    public string InstallRepairTitle => IsSpanish ? "Instalar / Reparar entorno" : "Install / Repair environment";
+    public string InstallRepairDesc => IsSpanish
+        ? "Prepara el subsistema Linux, los certificados de conexión segura y el disco de datos."
+        : "Sets up the Linux subsystem, secure connection certificates, and the data disk.";
+    public string InstallRepairButton => IsSpanish ? "Instalar / Reparar" : "Install / Repair";
+
+    public string UpdateTitle => IsSpanish ? "Actualizar entorno y Docker" : "Update environment & Docker";
+    public string UpdateDesc => IsSpanish
+        ? "Actualiza los paquetes del sistema y el motor Docker conservando tus datos y contenedores."
+        : "Updates system packages and the Docker engine while preserving your data and containers.";
+    public string UpdateBackupCheckbox => IsSpanish
+        ? "Crear respaldo (.tar) previo a la actualización"
+        : "Create backup (.tar) before updating";
+    public string UpdateButton => IsSpanish ? "Actualizar ahora" : "Update now";
+
+    public string UninstallTitle => IsSpanish ? "Desinstalar entorno" : "Uninstall environment";
+    public string UninstallDesc => IsSpanish
+        ? "Elimina la distribución y las tareas programadas. Por defecto conserva el disco de datos."
+        : "Removes the distribution and scheduled tasks. Preserves the data disk by default.";
+    public string UninstallDeleteDataCheckbox => IsSpanish
+        ? "Eliminar también el disco de datos (imágenes y volúmenes)"
+        : "Also delete the data disk (images and volumes)";
+    public string UninstallRemoveConfigCheckbox => IsSpanish
+        ? "Eliminar también el archivo de configuración personal"
+        : "Also remove personal configuration file";
+    public string UninstallConfirmCheckbox => IsSpanish
+        ? "Confirmo que deseo desinstalar el entorno"
+        : "I confirm I want to uninstall the environment";
+    public string UninstallButton => IsSpanish ? "Desinstalar" : "Uninstall";
+
+    public string OperationOutputTitle => IsSpanish ? "Progreso de la operación" : "Operation output";
+    public string SystemLogsTitle => IsSpanish ? "Registros del sistema" : "System logs";
+    public string RefreshButton => IsSpanish ? "Actualizar" : "Refresh";
+
+    // Settings tab
+    public string AppearanceSectionTitle => IsSpanish ? "Apariencia e idioma" : "Appearance & Language";
+    public string LanguageLabel => IsSpanish ? "Idioma" : "Language";
+    public string LanguageAuto => IsSpanish ? "Automático (Windows)" : "Automatic (Windows)";
+    public string LanguageSpanish => "Español";
+    public string LanguageEnglish => "English";
+    public string ThemeLabel => IsSpanish ? "Tema" : "Theme";
+    public string ThemeSystem => IsSpanish ? "Según Windows" : "System default";
+    public string ThemeLight => IsSpanish ? "Claro" : "Light";
+    public string ThemeDark => IsSpanish ? "Oscuro" : "Dark";
+
+    public string EnginePathsSectionTitle => IsSpanish ? "Distribución y rutas" : "Distribution & Paths";
+    public string DistributionNameLabel => IsSpanish ? "Nombre de distribución" : "Distribution name";
+    public string DistributionDirLabel => IsSpanish ? "Carpeta de distribución" : "Distribution directory";
+    public string DataVhdxPathLabel => IsSpanish ? "Archivo del disco de datos" : "Data disk file";
+    public string DownloadsDirLabel => IsSpanish ? "Carpeta de descargas" : "Downloads directory";
+    public string LogsDirLabel => IsSpanish ? "Carpeta de registros" : "Logs directory";
+    public string BackupsDirLabel => IsSpanish ? "Carpeta de respaldos" : "Backups directory";
+    public string CertsDirLabel => IsSpanish ? "Carpeta de certificados" : "Certificates directory";
+
+    public string StorageSettingsSectionTitle => IsSpanish ? "Almacenamiento" : "Storage";
+    public string StorageMaxGbLabel => IsSpanish ? "Tamaño máximo al crear disco (GB)" : "Max size on disk creation (GB)";
+    public string StorageVolumeLabel => IsSpanish ? "Etiqueta del volumen" : "Volume label";
+    public string StorageMountPointLabel => IsSpanish ? "Punto de montaje Linux" : "Linux mount point";
+    public string StorageDataRootLabel => IsSpanish ? "Raíz de datos de Docker" : "Docker data root";
+
+    public string StartupLanSectionTitle => IsSpanish ? "Inicio automático y red local" : "Autostart & Local Network";
+    public string StartupTaskNameLabel => IsSpanish ? "Nombre de tarea de inicio" : "Startup task name";
+    public string StartupDelayLabel => IsSpanish ? "Demora al iniciar sesión (seg)" : "Sign-in delay (sec)";
+    public string LanTaskNameLabel => IsSpanish ? "Nombre de tarea de exposición LAN" : "LAN task name";
+    public string LanRulePrefixLabel => IsSpanish ? "Prefijo de reglas Firewall" : "Firewall rule prefix";
+    public string LanProfileLabel => IsSpanish ? "Perfil de red Firewall" : "Firewall network profile";
+
+    public string CliTlsSectionTitle => IsSpanish ? "Conexión segura y CLI" : "Secure Connection & CLI";
+    public string TlsPortLabel => IsSpanish ? "Puerto seguro TLS" : "TLS secure port";
+    public string TlsValidityLabel => IsSpanish ? "Validez de certificados (días)" : "Certificate validity (days)";
+    public string ComposeExecutableLabel => IsSpanish ? "Ejecutable de Compose" : "Compose executable";
+    public string InstallWithWingetLabel => IsSpanish ? "Instalar herramientas CLI automáticamente" : "Install CLI tools automatically";
+    public string SetEnvVarsLabel => IsSpanish ? "Configurar variables de entorno del usuario" : "Set user environment variables";
+
+    public string AlpineSectionTitle => IsSpanish ? "Origen de imagen base Linux" : "Linux Base Image Source";
+    public string AlpineMirrorLabel => IsSpanish ? "Servidor espejo" : "Mirror URL";
+    public string AlpineChannelLabel => IsSpanish ? "Canal de versión" : "Release channel";
+    public string AlpineArchLabel => IsSpanish ? "Arquitectura" : "Architecture";
+    public string AlpineVersionLabel => IsSpanish ? "Versión fijada (opcional)" : "Pinned version (optional)";
+    public string AlpineBranchLabel => IsSpanish ? "Rama fijada (opcional)" : "Pinned branch (optional)";
+
+    public string SaveSettingsButton => IsSpanish ? "Guardar cambios" : "Save changes";
+    public string ResetSettingsButton => IsSpanish ? "Descartar cambios" : "Reset changes";
+    public string SettingsSavedMessage => IsSpanish
+        ? "Configuración guardada correctamente en etc/config.json."
+        : "Settings saved successfully to etc/config.json.";
+    public string RestartRequiredWarning => IsSpanish
+        ? "Algunos cambios modifican rutas, disco, TLS o red y requieren reiniciar el motor para aplicarse."
+        : "Some pending changes affect paths, disk, TLS, or network settings and require restarting the engine to apply.";
+    public string ValidationErrorHeader => IsSpanish
+        ? "Corrige los siguientes errores antes de guardar:"
+        : "Fix the following errors before saving:";
+
     private void UpdateResolvedLanguage()
     {
         ResolvedLanguage next = ResolveLanguage(_preference, _uiCultureProvider);

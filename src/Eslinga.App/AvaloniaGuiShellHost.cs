@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using Eslinga.App.Localization;
 using Eslinga.App.Security;
 using Eslinga.App.UI;
+using Eslinga.App.UI.Workbench;
 using Eslinga.Core.Configuration;
 using Eslinga.Core.Docker;
 using Eslinga.Core.Engine;
@@ -87,6 +88,7 @@ internal sealed class AvaloniaGuiShellHost
         ILanExposureBridge lanBridge = new NativeLanExposureBridge(legacyCleanup, activeLanCoordinator, _logger);
         LifecycleService lifecycle = new(wsl, vhdx, networkResolver, envService, lanBridge, processRunner, _logger);
 
+        ConfigStore configStore = new();
         TrayFlyoutViewModel viewModel = new(
             initialConfig: _config,
             localization: localization,
@@ -104,24 +106,77 @@ internal sealed class AvaloniaGuiShellHost
                 new HostNetworkMonitor(),
                 legacyCleanup,
                 logger: _logger),
-            uiPost: action =>
-            {
-                if (Dispatcher.UIThread.CheckAccess())
-                {
-                    action();
-                }
-                else
-                {
-                    Dispatcher.UIThread.Post(action);
-                }
-            });
+            configStore: configStore,
+            uiPost: PostToUi,
+            clipboardCopy: App.CopyToClipboard);
 
         viewModel.AttachLanCoordinator(activeLanCoordinator);
+
+        CertificateService certificates = new(wsl, processRunner, _elevationService);
+        HttpAlpineReleaseClient alpineClient = new();
+        InstallService installService = new(
+            configStore,
+            wsl,
+            vhdx,
+            certificates,
+            envService,
+            scheduledTask,
+            lifecycle,
+            alpineClient,
+            processRunner,
+            _elevationService,
+            _logger);
+        MaintenanceService maintenanceService = new(
+            wsl,
+            vhdx,
+            lifecycle,
+            scheduledTask,
+            lanBridge,
+            envService,
+            _logger);
 
         using CancellationTokenSource backgroundCts = new();
         Task? eventWatchTask = null;
 
         App.StartupViewModel = viewModel;
+        App.WorkbenchFactory = () =>
+        {
+            ContainersViewModel containersVm = new(
+                viewModel,
+                () => viewModel.CurrentConfig,
+                CreateDockerClient,
+                deElevatedLauncher,
+                _logger,
+                PostToUi);
+            LanPortsViewModel lanPortsVm = new(
+                viewModel,
+                () => viewModel.CurrentConfig,
+                CreateDockerClient,
+                deElevatedLauncher,
+                _logger,
+                PostToUi);
+            EngineMaintenanceViewModel maintenanceVm = new(
+                viewModel,
+                () => viewModel.CurrentConfig,
+                CreateDockerClient,
+                installService,
+                maintenanceService,
+                _logger,
+                PostToUi);
+            SettingsViewModel settingsVm = new(
+                viewModel,
+                configStore,
+                themeIndex => PostToUi(() => App.ApplyThemeVariant(themeIndex)),
+                PostToUi);
+
+            return new WorkbenchViewModel(
+                viewModel,
+                containersVm,
+                lanPortsVm,
+                maintenanceVm,
+                settingsVm,
+                PostToUi);
+        };
         App.OnRegisterActivateHandler = handler => _activateHandler = handler;
         App.OnRegisterShutdownHandler = handler => _shutdownHandler = handler;
         App.OnStartupReady = () =>
@@ -174,6 +229,18 @@ internal sealed class AvaloniaGuiShellHost
             }
 
             backgroundDockerClient?.Dispose();
+        }
+    }
+
+    private static void PostToUi(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(action);
         }
     }
 
