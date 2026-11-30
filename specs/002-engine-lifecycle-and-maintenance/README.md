@@ -22,7 +22,7 @@ transitions:
 
 ## Overview
 
-Reemplazar los scripts `install.ps1`, `start.ps1`, `stop.ps1`, `restart.ps1`, `enable.ps1`, `disable.ps1`, `update.ps1` y `uninstall.ps1` por servicios tipados en `Moor.Core` (`moor.exe`), manteniendo paridad funcional completa con el comportamiento documentado en el manual de usuario y compatibilidad con instalaciones existentes (`bare-docker`, `etc/config.json`).
+Reemplazar los scripts `install.ps1`, `start.ps1`, `stop.ps1`, `restart.ps1`, `enable.ps1`, `disable.ps1`, `update.ps1` y `uninstall.ps1` por servicios tipados en `Eslinga.Core` (`eslinga.exe`), manteniendo paridad funcional completa con el comportamiento documentado en el manual de usuario y compatibilidad con instalaciones existentes (`bare-docker`, `etc/config.json`).
 
 Construye sobre `001-csharp-core-config-and-packaging` utilizando su configuración compatible, ejecutor de procesos, logging y modelo UAC en sesión de usuario.
 
@@ -55,7 +55,7 @@ Cada flujo expone un servicio asíncrono con reporte de progreso (`IProgress<Ope
 
 ## Plan
 
-- [x] Implementar `WslManager` y `VhdxManager` en `Moor.Core` (estado de distro, import/export, attach/mount, verificación de etiqueta ext4).
+- [x] Implementar `WslManager` y `VhdxManager` en `Eslinga.Core` (estado de distro, import/export, attach/mount, verificación de etiqueta ext4).
 - [x] Implementar `CertificateService` nativo en C# para CA, certificado servidor y certificados cliente en `runtime/certs/client`.
 - [x] Portar `InstallService` con progreso por etapas, verificación SHA256 de Alpine y manejo de reinicio pendiente (`3010`).
 - [x] Portar `LifecycleService` (`Start`, `Stop`, `Restart`) con cálculo de `host-gateway-ips` y validación estricta de montaje de `data.vhdx`.
@@ -74,7 +74,7 @@ Cada flujo expone un servicio asíncrono con reporte de progreso (`IProgress<Ope
 
 - La limpieza de `netsh` previa puede mantenerse de forma defensiva durante `Uninstall` para usuarios que actualicen desde la versión en PowerShell.
 - Los mensajes internos y logs pasan a estar unificados con soporte claro de progreso para la UI y salida concisa en CLI.
-- Implementación completada en `Moor.Core.Engine`:
-  - `WslManager`, `VhdxManager`, `CertificateService`, `HostNetworkResolver`, `EnvironmentVariableService`, `DefensiveLanExposureBridge`, `ScheduledTaskService`, `LifecycleService`, `HttpAlpineReleaseClient`, `InstallService`, `MaintenanceService` y `DockerDaemonConfig` registrado en `MoorJsonContext`.
-  - `CliDispatcher` actualizado en `Moor.App` para `install`, `start`, `stop`, `restart`, `enable`, `disable`, `update` y `uninstall`.
-  - `dotnet test -c Release`: 85/85 pruebas pasando; `dotnet publish` win-x64 Single-File (`moor.exe`, ~13.0 MB) compilado sin advertencias de trimming.
+- Implementación completada en `Eslinga.Core.Engine`:
+  - `WslManager`, `VhdxManager`, `CertificateService`, `HostNetworkResolver`, `EnvironmentVariableService`, `DefensiveLanExposureBridge`, `ScheduledTaskService`, `LifecycleService`, `HttpAlpineReleaseClient`, `InstallService`, `MaintenanceService` y `DockerDaemonConfig` registrado en `EslingaJsonContext`.
+  - `CliDispatcher` actualizado en `Eslinga.App` para `install`, `start`, `stop`, `restart`, `enable`, `disable`, `update` y `uninstall`.
+  - `dotnet test -c Release`: 85/85 pruebas pasando; `dotnet publish` win-x64 Single-File (`eslinga.exe`, ~13.0 MB) compilado sin advertencias de trimming.

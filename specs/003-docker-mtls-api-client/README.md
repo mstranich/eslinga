@@ -22,7 +22,7 @@ transitions:
 
 ## Overview
 
-Implementar en `Moor.Core` un cliente nativo de la Docker Engine API sobre mTLS (`https://127.0.0.1:<tlsPort>`) para eliminar la dependencia de invocar `docker.exe` repetidamente desde scripts y habilitar capacidades en tiempo real que PowerShell no resolvía bien: estado global propio del motor, streaming continuo de eventos, métricas de contenedores y visor de logs multiplexados.
+Implementar en `Eslinga.Core` un cliente nativo de la Docker Engine API sobre mTLS (`https://127.0.0.1:<tlsPort>`) para eliminar la dependencia de invocar `docker.exe` repetidamente desde scripts y habilitar capacidades en tiempo real que PowerShell no resolvía bien: estado global propio del motor, streaming continuo de eventos, métricas de contenedores y visor de logs multiplexados.
 
 Depende de `001-csharp-core-config-and-packaging` para la configuración de puerto/certificados, la serialización AOT-safe y el logging.
 
@@ -69,5 +69,5 @@ Depende de `001-csharp-core-config-and-packaging` para la configuración de puer
 ## Notes
 
 - Este cliente no reemplaza a `docker.exe` ni a `docker-compose.exe` para el usuario final; alimenta al proxy de red y a la interfaz visual manteniendo compatibilidad total con clientes externos como LazyDocker o Sidekick.
-- Implementado en `src/Moor.Core/Docker/` (`DockerClientOptions`, `DockerMtlsHandlerFactory`, `DockerApiModels`, `DockerJsonContext`, `DockerMultiplexedLogReader`, `DockerApiClient`, `DockerEventStream`) e integrado en `moor status` (`CliDispatcher` / `AppJsonContext`).
+- Implementado en `src/Eslinga.Core/Docker/` (`DockerClientOptions`, `DockerMtlsHandlerFactory`, `DockerApiModels`, `DockerJsonContext`, `DockerMultiplexedLogReader`, `DockerApiClient`, `DockerEventStream`) e integrado en `eslinga status` (`CliDispatcher` / `AppJsonContext`).
 - En Windows Schannel, el certificado de cliente cargado desde PEM se importa temporalmente vía PKCS#12 con `X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable` para evitar fallos con claves efímeras al autenticar contra `127.0.0.1:2376`.

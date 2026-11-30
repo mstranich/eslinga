@@ -20,7 +20,7 @@ updated_at: 2026-11-28T16:06:33.108301900Z
 
 ## Overview
 
-Construir en **Avalonia UI** (`Moor.App` / `moor.exe`) el shell de escritorio de **Moor**, centrado en un ícono residente en la bandeja del sistema (junto al reloj de Windows) y un **flyout desplegable rápido**, diseñado para abrirse de forma instantánea y consumir mínimos recursos mientras corre en segundo plano con permisos UAC.
+Construir en **Avalonia UI** (`Eslinga.App` / `eslinga.exe`) el shell de escritorio de **Eslinga**, centrado en un ícono residente en la bandeja del sistema (junto al reloj de Windows) y un **flyout desplegable rápido**, diseñado para abrirse de forma instantánea y consumir mínimos recursos mientras corre en segundo plano con permisos UAC.
 
 Integra la base portable (`001-csharp-core-config-and-packaging`), el ciclo del motor (`002-engine-lifecycle-and-maintenance`), el cliente mTLS (`003-docker-mtls-api-client`) y el proxy LAN TCP/UDP (`004-native-lan-port-proxy-and-firewall`).
 
@@ -53,7 +53,7 @@ Integra la base portable (`001-csharp-core-config-and-packaging`), el ciclo del 
 
 ## Plan
 
-- [ ] Configurar `Moor.App` con Avalonia UI, soporte de temas claro/oscuro de Windows y recursos vectoriales del ícono de bandeja por estado (`Moor`).
+- [ ] Configurar `Eslinga.App` con Avalonia UI, soporte de temas claro/oscuro de Windows y recursos vectoriales del ícono de bandeja por estado (`Eslinga`).
 - [ ] Implementar `TrayController` y cálculo de posicionamiento del flyout junto al reloj con soporte Multi-DPI y cierre por pérdida de foco / `Esc`.
 - [ ] Diseñar `TrayFlyoutWindow` y `TrayFlyoutViewModel` conectados al estado del motor (`002-engine-lifecycle-and-maintenance`), contenedores (`003-docker-mtls-api-client`) y puertos (`004-native-lan-port-proxy-and-firewall`).
 - [ ] Conectar apertura de URLs de servicios al lanzador des-elevado de `001-csharp-core-config-and-packaging` y portapapeles para copiar direcciones LAN.

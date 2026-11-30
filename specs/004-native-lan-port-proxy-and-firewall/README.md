@@ -29,12 +29,12 @@ Depende de `001-csharp-core-config-and-packaging` (elevación UAC, configuració
 
 1. **Soporte completo TCP y UDP en memoria:**
    - `netsh interface portproxy` no soporta UDP, dejando inaccesibles desde la LAN puertos como Transmission `51413/udp`, DNS o servicios multimedia.
-   - `Moor.Core` implementa un `TcpPortForwarder` (`TcpListener`/`Socket` con copia bidireccional `CopyToAsync` y buffers pooled) y un `UdpPortForwarder` (`Socket`/`UdpClient` con tabla concurrente de sesiones `(clienteRemoto -> socketHaciaLoopback)` y expiración por inactividad/TTL).
+   - `Eslinga.Core` implementa un `TcpPortForwarder` (`TcpListener`/`Socket` con copia bidireccional `CopyToAsync` y buffers pooled) y un `UdpPortForwarder` (`Socket`/`UdpClient` con tabla concurrente de sesiones `(clienteRemoto -> socketHaciaLoopback)` y expiración por inactividad/TTL).
    - Ambos escuchan en la IPv4 LAN activa del host (evitando colisión con el relay automático de WSL en `127.0.0.1`) y reenvían hacia `127.0.0.1:<puertoPublicado>`.
 
 2. **Gestión atómica de Windows Firewall (sin `netsh` ni cmdlets lentos):**
    - Uso directo de la API COM `HNetCfg.FwPolicy2` (`INetFwPolicy2` / `INetFwRule`) con tipos COM explícitos compatibles con trimming.
-   - Respeta `lanExposure.ruleNamePrefix` desde `etc/config.json` (`<ruleNamePrefix>: <puerto>/<proto>`): conserva `bwd LAN` en configuraciones migradas y permite `Moor LAN` en instalaciones nuevas, con perfil configurable (`Private` por defecto).
+   - Respeta `lanExposure.ruleNamePrefix` desde `etc/config.json` (`<ruleNamePrefix>: <puerto>/<proto>`): conserva `bwd LAN` en configuraciones migradas y permite `Eslinga LAN` en instalaciones nuevas, con perfil configurable (`Private` por defecto).
    - Solo crea, actualiza o elimina reglas bajo ese prefijo; jamás altera reglas manuales ni de otras aplicaciones.
 
 3. **Reconciliación reactiva por eventos y cambios de red:**
@@ -44,7 +44,7 @@ Depende de `001-csharp-core-config-and-packaging` (elevación UAC, configuració
 
 4. **Limpieza garantizada:**
    - Al detener un contenedor, desactivar exposición LAN, detener el motor o cerrar la aplicación, cierra los sockets activos de forma inmediata y elimina las reglas de firewall gestionadas.
-   - Al arrancar, limpia de forma defensiva cualquier regla residual (`Moor LAN:` / `bwd LAN:`) o entrada `netsh portproxy` heredada de sesiones previas cerradas abruptamente.
+   - Al arrancar, limpia de forma defensiva cualquier regla residual (`Eslinga LAN:` / `bwd LAN:`) o entrada `netsh portproxy` heredada de sesiones previas cerradas abruptamente.
 
 ## Plan
 

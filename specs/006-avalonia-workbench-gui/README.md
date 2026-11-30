@@ -21,7 +21,7 @@ updated_at: 2026-11-28T16:06:33.174636500Z
 
 ## Overview
 
-Implementar la ventana principal completa de **Moor** en Avalonia UI con estética plana, limpia y orientada a teclado inspirada en **Sidekick Docker**, accesible desde el flyout de `005-avalonia-tray-and-flyout-shell` para operar contenedores, inspeccionar logs en vivo, controlar puertos LAN TCP/UDP, ejecutar mantenimiento del entorno WSL y editar `etc/config.json`.
+Implementar la ventana principal completa de **Eslinga** en Avalonia UI con estética plana, limpia y orientada a teclado inspirada en **Sidekick Docker**, accesible desde el flyout de `005-avalonia-tray-and-flyout-shell` para operar contenedores, inspeccionar logs en vivo, controlar puertos LAN TCP/UDP, ejecutar mantenimiento del entorno WSL y editar `etc/config.json`.
 
 Depende de `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client`, `004-native-lan-port-proxy-and-firewall` y `005-avalonia-tray-and-flyout-shell`.
 
