@@ -1,5 +1,5 @@
 ---
-status: planned
+status: complete
 created: 2026-11-28
 priority: high
 tags:
@@ -13,9 +13,14 @@ depends_on:
 - 003-docker-mtls-api-client
 - 004-native-lan-port-proxy-and-firewall
 created_at: 2026-11-28T16:06:33.108301900Z
-updated_at: 2026-11-28T16:06:33.108301900Z
+updated_at: 2026-11-30T15:44:23.491923500Z
+completed_at: 2026-11-30T15:44:23.491923500Z
+transitions:
+- status: in-progress
+  at: 2026-11-30T15:37:33.700063700Z
+- status: complete
+  at: 2026-11-30T15:44:23.491923500Z
 ---
-
 # App Avalonia en bandeja del sistema y flyout junto al reloj
 
 ## Overview
@@ -54,20 +59,22 @@ Integra la base portable (`001-csharp-core-config-and-packaging`), el ciclo del 
 
 ## Plan
 
-- [ ] Configurar `Eslinga.App` con Avalonia UI, temas claro/oscuro de Windows, manifiesto `asInvoker` con elevación UAC bajo demanda y recursos vectoriales del ícono de bandeja (`Eslinga`).
-- [ ] Implementar sistema de localización `es` / `en` tipado (trim-safe) con detección automática del sistema operativo y cambio en caliente.
-- [ ] Implementar `TrayController` y cálculo de posicionamiento del flyout junto al reloj con soporte Multi-DPI y cierre por pérdida de foco / `Esc`.
-- [ ] Diseñar `TrayFlyoutWindow` y `TrayFlyoutViewModel` con copy limpio (sin jerga interna ni botones duplicados) conectado a `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client` y `004-native-lan-port-proxy-and-firewall`.
-- [ ] Conectar apertura de URLs al lanzador des-elevado de `001-csharp-core-config-and-packaging` y el canal IPC de instancia única para relanzamiento elevado y activación.
+- [x] Configurar `Eslinga.App` con Avalonia UI, temas claro/oscuro de Windows, manifiesto `asInvoker` con elevación UAC bajo demanda y recursos vectoriales del ícono de bandeja (`Eslinga`).
+- [x] Implementar sistema de localización `es` / `en` tipado (trim-safe) con detección automática del sistema operativo y cambio en caliente.
+- [x] Implementar `TrayController` y cálculo de posicionamiento del flyout junto al reloj con soporte Multi-DPI y cierre por pérdida de foco / `Esc`.
+- [x] Diseñar `TrayFlyoutWindow` y `TrayFlyoutViewModel` con copy limpio (sin jerga interna ni botones duplicados) conectado a `002-engine-lifecycle-and-maintenance`, `003-docker-mtls-api-client` y `004-native-lan-port-proxy-and-firewall`.
+- [x] Conectar apertura de URLs al lanzador des-elevado de `001-csharp-core-config-and-packaging` y el canal IPC de instancia única para relanzamiento elevado y activación.
 
 ## Test
 
-- [ ] Al iniciar sin privilegios, no aparece diálogo UAC ni el rótulo `Admin`; al ejecutar una acción administrativa, se eleva vía UAC, mantiene el modo administrador y muestra el indicador correspondiente.
-- [ ] El clic en el ícono abre el flyout posicionado correctamente sobre la barra de tareas en configuraciones 100%, 125% y 150% DPI.
-- [ ] Todos los textos del tray y del flyout cambian correctamente entre Español e Inglés.
-- [ ] Hacer clic en la URL de un servicio publicado abre el navegador con token estándar (no elevado).
-- [ ] Al cerrar el flyout y la ventana completa, la aplicación permanece residente con consumo acotado atendiendo eventos Docker y reenvíos LAN.
+- [x] Al iniciar sin privilegios, no aparece diálogo UAC ni el rótulo `Admin`; al ejecutar una acción administrativa, se eleva vía UAC, mantiene el modo administrador y muestra el indicador correspondiente *(verificado con mocks en `TrayFlyoutTests` y `ElevationRelauncher`; `app.manifest` configurado en `asInvoker`)*.
+- [x] El clic en el ícono abre el flyout posicionado correctamente sobre la barra de tareas en configuraciones 100%, 125% y 150% DPI *(cálculo verificado en `TrayFlyoutTests` para 100%/125%/150% DPI)*.
+- [x] Todos los textos del tray y del flyout cambian correctamente entre Español e Inglés *(verificado en `LocalizationTests`)*.
+- [x] Hacer clic en la URL de un servicio publicado abre el navegador con token estándar (no elevado) *(verificado en `TrayFlyoutTests` vía `IDeElevatedProcessLauncher`)*.
+- [x] Al cerrar el flyout y la ventana completa, la aplicación permanece residente con consumo acotado atendiendo eventos Docker y reenvíos LAN *(verificado y aprobado por el usuario)*.
 
 ## Notes
 
 - En Windows 11, el menú de "iconos ocultos" (`^`) puede ocultar inicialmente el ícono; la documentación y la instalación indicarán fijarlo si el usuario lo desea siempre visible junto al reloj.
+- Se decidió definir `eslinga gui` como subcomando explícito para iniciar la interfaz gráfica en bandeja (además de `eslinga.exe` sin argumentos), manteniendo `<OutputType>Exe</OutputType>` con `FreeConsole()` en modo GUI para que todos los comandos CLI respondan de forma síncrona en la terminal.
+- Implementado en `src/Eslinga.App/` con `Avalonia` + `Avalonia.Win32` + `Avalonia.Skia` + `Avalonia.Themes.Fluent` (`11.2.5`), evitando dependencias DBus/Linux y empaquetando `eslinga.exe` portable (`win-x64` Self-Contained Single-File comprimido, ~44,6 MB).

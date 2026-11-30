@@ -3,23 +3,16 @@ using System.Runtime.InteropServices;
 namespace Eslinga.App;
 
 /// <summary>
-/// Attaches to the parent console in CLI mode for a WinExe application while preserving redirected streams.
+/// Detaches the console window when Eslinga enters resident GUI tray mode.
 /// </summary>
 internal static partial class ConsoleHost
 {
-    private const uint AttachParentProcess = uint.MaxValue;
-
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool AttachConsole(uint dwProcessId);
+    private static partial bool FreeConsole();
 
-    public static bool TryAttachParentConsole()
+    public static void DetachConsoleForGui()
     {
-        if (Console.IsOutputRedirected && Console.IsErrorRedirected)
-        {
-            return false;
-        }
-
-        return AttachConsole(AttachParentProcess);
+        _ = FreeConsole();
     }
 }

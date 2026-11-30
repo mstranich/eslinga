@@ -36,6 +36,7 @@ public static class CliParser
 {
     public static readonly IReadOnlyList<string> SupportedCommands =
     [
+        "gui",
         "install",
         "start",
         "stop",
@@ -50,6 +51,7 @@ public static class CliParser
 
     private static readonly Dictionary<string, HashSet<string>> AllowedFlagsByCommand = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["gui"] = new(StringComparer.OrdinalIgnoreCase),
         ["install"] = new(StringComparer.OrdinalIgnoreCase) { "data-vhdx-path", "non-interactive" },
         ["uninstall"] = new(StringComparer.OrdinalIgnoreCase) { "delete-docker-data", "remove-configuration", "non-interactive" },
         ["start"] = new(StringComparer.OrdinalIgnoreCase) { "non-interactive" },
@@ -228,9 +230,11 @@ public static class CliParser
 
         Usage:
           eslinga.exe                       Launch resident system tray app
+          eslinga.exe gui                   Launch resident system tray app
           eslinga.exe <command> [options]   Run CLI command
 
         Commands:
+          gui         Launch the resident system tray interface
           install     Install Alpine WSL 2 distro, data.vhdx, certs and Docker Engine
           start       Mount data.vhdx, start Docker Engine and sync LAN exposure
           stop        Stop LAN exposure and Docker Engine
