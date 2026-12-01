@@ -11,7 +11,7 @@ public sealed class EslingaConfig
     public int SchemaVersion { get; init; } = 1;
 
     [JsonPropertyName("distributionName")]
-    public string DistributionName { get; init; } = "bare-docker";
+    public string DistributionName { get; init; } = "eslinga-marco";
 
     [JsonPropertyName("paths")]
     public PathsConfig Paths { get; init; } = new();
@@ -40,7 +40,7 @@ public sealed class EslingaConfig
 public sealed class PathsConfig
 {
     [JsonPropertyName("distributionDirectory")]
-    public string DistributionDirectory { get; init; } = "../runtime/bare-docker";
+    public string DistributionDirectory { get; init; } = "../runtime/eslinga-marco";
 
     [JsonPropertyName("dataVhdx")]
     public string DataVhdx { get; init; } = "../runtime/data.vhdx";
@@ -76,7 +76,7 @@ public sealed class StorageConfig
 public sealed class StartupTaskConfig
 {
     [JsonPropertyName("name")]
-    public string Name { get; init; } = "Docker Engine for WSL";
+    public string Name { get; init; } = "Eslinga Gancho";
 
     [JsonPropertyName("delaySeconds")]
     public int DelaySeconds { get; init; } = 30;
@@ -88,10 +88,10 @@ public sealed class LanExposureConfig
     public bool Enabled { get; init; } = true;
 
     [JsonPropertyName("taskName")]
-    public string TaskName { get; init; } = "Docker Engine for WSL - LAN exposure";
+    public string TaskName { get; init; } = string.Empty;
 
     [JsonPropertyName("ruleNamePrefix")]
-    public string RuleNamePrefix { get; init; } = "bwd LAN";
+    public string RuleNamePrefix { get; init; } = "Eslinga - LAN exposure";
 
     [JsonPropertyName("firewallProfile")]
     public string FirewallProfile { get; init; } = "Private";

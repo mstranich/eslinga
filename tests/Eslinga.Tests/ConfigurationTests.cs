@@ -77,7 +77,10 @@ public sealed class ConfigurationTests : IDisposable
         ConfigLoadResult result = store.LoadOrDefault(missingPath);
 
         Assert.False(result.LoadedFromUserFile);
-        Assert.Equal("bare-docker", result.Config.DistributionName);
+        Assert.Equal("eslinga-marco", result.Config.DistributionName);
+        Assert.Equal("Eslinga Gancho", result.Config.StartupTask.Name);
+        Assert.Equal(string.Empty, result.Config.LanExposure.TaskName);
+        Assert.Equal("Eslinga - LAN exposure", result.Config.LanExposure.RuleNamePrefix);
         Assert.Equal(Path.GetFullPath(Path.Combine(_tempRoot, "runtime", "data.vhdx")), result.Paths.DataVhdx);
     }
 
@@ -187,7 +190,10 @@ public sealed class ConfigurationTests : IDisposable
         ConfigLoadResult result = store.LoadOrDefault(missingUserPath, defaultPath);
 
         Assert.Equal(1, result.Config.SchemaVersion);
-        Assert.Equal("bare-docker", result.Config.DistributionName);
+        Assert.Equal("eslinga-marco", result.Config.DistributionName);
+        Assert.Equal("Eslinga Gancho", result.Config.StartupTask.Name);
+        Assert.Equal(string.Empty, result.Config.LanExposure.TaskName);
+        Assert.Equal("Eslinga - LAN exposure", result.Config.LanExposure.RuleNamePrefix);
         Assert.Equal(Path.GetFullPath(Path.Combine(repoRoot, "runtime", "data.vhdx")), result.Paths.DataVhdx);
     }
 }

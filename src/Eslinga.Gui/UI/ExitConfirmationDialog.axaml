@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:Eslinga.Gui.Localization"
+        x:Class="Eslinga.Gui.UI.ExitConfirmationDialog"
+        x:DataType="loc:LocalizationService"
+        Title="{Binding ExitConfirmWindowTitle}"
+        Width="480"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True">
+  <Border Padding="20">
+    <StackPanel Spacing="14">
+      <TextBlock Text="{Binding ExitConfirmHeading}"
+                 FontSize="16"
+                 FontWeight="SemiBold" />
+
+      <TextBlock Text="{Binding ExitConfirmBody}"
+                 TextWrapping="Wrap"
+                 FontSize="13"
+                 Opacity="0.88" />
+
+      <StackPanel Orientation="Horizontal"
+                  HorizontalAlignment="Right"
+                  Spacing="8"
+                  Margin="0,6,0,0">
+        <Button Content="{Binding ExitCancelButton}"
+                Click="OnCancelClick"
+                Padding="12,7" />
+        <Button Content="{Binding ExitCloseUiOnlyButton}"
+                Click="OnCloseUiOnlyClick"
+                Padding="12,7" />
+        <Button Content="{Binding ExitStopEngineButton}"
+                Click="OnStopEngineAndExitClick"
+                Classes="accent"
+                Padding="12,7" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

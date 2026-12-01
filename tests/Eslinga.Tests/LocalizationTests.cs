@@ -1,5 +1,5 @@
 using System.Globalization;
-using Eslinga.App.Localization;
+using Eslinga.Gui.Localization;
 using Xunit;
 
 namespace Eslinga.Tests;

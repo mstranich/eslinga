@@ -103,7 +103,7 @@ public sealed class MaintenanceServiceTests : IDisposable
         runner.When(i => i.JoinedArguments == "--list --quiet", 0, stdout: "bare-docker\n");
         runner.When(i => i.FileName == "netsh.exe" && i.JoinedArguments == "advfirewall firewall show rule name=all",
             0,
-            stdout: "Rule Name:                            bwd LAN: 8080/tcp\n");
+            stdout: "Rule Name:                            Eslinga - LAN exposure: 8080/tcp\n");
         runner.When(i => i.FileName == "netsh.exe" && i.JoinedArguments == "interface portproxy show v4tov4",
             0,
             stdout: "192.168.1.50    8080        127.0.0.1       8080\n");
@@ -128,7 +128,7 @@ public sealed class MaintenanceServiceTests : IDisposable
         Assert.False(env.UserVars.ContainsKey("DOCKER_HOST"));
         Assert.False(env.UserVars.ContainsKey("COMPOSE_CONVERT_WINDOWS_PATHS"));
         Assert.Contains(runner.Invocations, i => i.FileName == "netsh.exe" && i.JoinedArguments.Contains("delete v4tov4 listenaddress=192.168.1.50 listenport=8080", StringComparison.Ordinal));
-        Assert.Contains(runner.Invocations, i => i.FileName == "netsh.exe" && i.JoinedArguments.Contains("delete rule name=bwd LAN: 8080/tcp", StringComparison.Ordinal));
+        Assert.Contains(runner.Invocations, i => i.FileName == "netsh.exe" && i.JoinedArguments.Contains("delete rule name=Eslinga - LAN exposure: 8080/tcp", StringComparison.Ordinal));
     }
 
     [Fact]

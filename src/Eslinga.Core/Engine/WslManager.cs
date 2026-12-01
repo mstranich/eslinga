@@ -18,8 +18,6 @@ public interface IWslManager
     Task<ProcessRunResult> RunScriptAsync(string distributionName, string script, string user = "root", bool throwOnError = true, CancellationToken cancellationToken = default);
     Task<string> RunCommandOutputAsync(string distributionName, string command, string user = "root", bool allowFailure = false, CancellationToken cancellationToken = default);
     Task<bool> IsDockerEngineRunningAsync(string distributionName, CancellationToken cancellationToken = default);
-    Task EnsureDistroKeepAliveAsync(string distributionName, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    Task StopDistroKeepAliveAsync(string distributionName, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -200,44 +198,6 @@ public sealed class WslManager : IWslManager
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         return string.Equals(state, "running", StringComparison.Ordinal);
-    }
-
-    public async Task EnsureDistroKeepAliveAsync(string distributionName, CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(distributionName);
-
-        string alive = await RunCommandOutputAsync(
-            distributionName,
-            "if [ -f /run/bare-docker/keepalive.pid ] && kill -0 \"$(cat /run/bare-docker/keepalive.pid)\" 2>/dev/null; then echo alive; fi",
-            allowFailure: true,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        if (string.Equals(alive, "alive", StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _processRunner.StartDetached(new ProcessRunRequest
-        {
-            FileName = "wsl.exe",
-            Arguments =
-            [
-                "-d", distributionName, "-u", "root", "--", "sh", "-c",
-                "mkdir -p /run/bare-docker && echo $$ > /run/bare-docker/keepalive.pid && exec tail -f /dev/null"
-            ],
-            EnvironmentVariables = WslEnvironment
-        });
-    }
-
-    public async Task StopDistroKeepAliveAsync(string distributionName, CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(distributionName);
-
-        await RunScriptAsync(
-            distributionName,
-            "if [ -f /run/bare-docker/keepalive.pid ]; then kill \"$(cat /run/bare-docker/keepalive.pid)\" 2>/dev/null || true; rm -f /run/bare-docker/keepalive.pid; fi",
-            throwOnError: false,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     public static string CleanOutput(string text)

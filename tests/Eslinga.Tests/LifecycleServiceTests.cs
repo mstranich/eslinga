@@ -106,22 +106,6 @@ public sealed class LifecycleServiceTests : IDisposable
 
         Assert.Contains(runner.Invocations, i =>
             i.DecodedWslScript?.Contains("if [ 'true' = true ]; then\n    rc-service docker restart", StringComparison.Ordinal) == true);
-        Assert.Contains(runner.Invocations, i =>
-            i.WslCommand?.Contains("/run/bare-docker/keepalive.pid", StringComparison.Ordinal) == true &&
-            i.WslCommand?.Contains("tail -f /dev/null", StringComparison.Ordinal) == true);
-    }
-
-    [Fact]
-    public async Task WslManager_EnsureDistroKeepAlive_SkipsDetachedLaunchWhenAlreadyAlive()
-    {
-        MockProcessRunner runner = new();
-        runner.When(i => i.WslCommand?.Contains("keepalive.pid", StringComparison.Ordinal) == true, 0, stdout: "alive");
-
-        WslManager wsl = new(runner);
-        await wsl.EnsureDistroKeepAliveAsync("bare-docker");
-
-        Assert.DoesNotContain(runner.Invocations, i =>
-            i.WslCommand?.Contains("tail -f /dev/null", StringComparison.Ordinal) == true);
     }
 
     [Fact]
@@ -155,9 +139,6 @@ public sealed class LifecycleServiceTests : IDisposable
         Assert.True(result.Succeeded);
         Assert.Equal(["lan-clear", "docker-stop"], sequence);
         Assert.Equal(["8080/tcp"], result.RemovedLanRules);
-        Assert.Contains(runner.Invocations, i =>
-            i.DecodedWslScript?.Contains("/run/bare-docker/keepalive.pid", StringComparison.Ordinal) == true &&
-            i.DecodedWslScript?.Contains("rm -f /run/bare-docker/keepalive.pid", StringComparison.Ordinal) == true);
     }
 
     [Fact]

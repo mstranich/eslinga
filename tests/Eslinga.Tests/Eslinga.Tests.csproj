@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Eslinga.Core\Eslinga.Core.csproj" />
-    <ProjectReference Include="..\..\src\Eslinga.App\Eslinga.App.csproj" />
+    <ProjectReference Include="..\..\src\Eslinga.Cli\Eslinga.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Eslinga.Gancho\Eslinga.Gancho.csproj" />
+    <ProjectReference Include="..\..\src\Eslinga.Gui\Eslinga.Gui.csproj" />
   </ItemGroup>
 </Project>

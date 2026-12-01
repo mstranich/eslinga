@@ -22,7 +22,8 @@ public interface ILegacyLanCleanup
 public sealed partial class LegacyLanCleanup : ILegacyLanCleanup
 {
     private const string LegacyPrefix = "bwd LAN";
-    private const string EslingaPrefix = "Eslinga LAN";
+    private const string LegacyEslingaPrefix = "Eslinga LAN";
+    private const string EslingaExposurePrefix = "Eslinga - LAN exposure";
 
     private readonly IProcessRunner _processRunner;
     private readonly IFirewallManager _firewallManager;
@@ -135,14 +136,12 @@ public sealed partial class LegacyLanCleanup : ILegacyLanCleanup
 
         if (includeAlternateKnownPrefixes)
         {
-            if (!prefixes.Contains(LegacyPrefix, StringComparer.OrdinalIgnoreCase))
+            foreach (string knownPrefix in new[] { LegacyPrefix, LegacyEslingaPrefix, EslingaExposurePrefix })
             {
-                prefixes.Add(LegacyPrefix);
-            }
-
-            if (!prefixes.Contains(EslingaPrefix, StringComparer.OrdinalIgnoreCase))
-            {
-                prefixes.Add(EslingaPrefix);
+                if (!prefixes.Contains(knownPrefix, StringComparer.OrdinalIgnoreCase))
+                {
+                    prefixes.Add(knownPrefix);
+                }
             }
         }
 

@@ -80,11 +80,6 @@ public static class ConfigValidator
             errors.Add("startupTask.delaySeconds must be 0 or greater.");
         }
 
-        if (string.IsNullOrWhiteSpace(config.LanExposure.TaskName))
-        {
-            errors.Add("lanExposure.taskName must not be empty.");
-        }
-
         if (string.IsNullOrWhiteSpace(config.LanExposure.RuleNamePrefix))
         {
             errors.Add("lanExposure.ruleNamePrefix must not be empty.");

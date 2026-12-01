@@ -7,6 +7,7 @@ etc/config.json
 bin/
 obj/
 publish/
+dist/
 TestResults/
 .vs/
 *.user

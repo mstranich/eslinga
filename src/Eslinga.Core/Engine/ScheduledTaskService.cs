@@ -79,13 +79,17 @@ public sealed class ScheduledTaskService : IScheduledTaskService
 
         string resolvedExe = ResolveExecutablePath(executablePath);
         string workingDirectory = Path.GetDirectoryName(resolvedExe) ?? configResult.EtcDirectory;
+        string? arguments = Path.GetFileName(resolvedExe).Equals("eslinga-gancho.exe", StringComparison.OrdinalIgnoreCase)
+            ? "--startup"
+            : null;
         UserIdentityInfo currentUser = _elevationService.GetCurrentUser();
 
         string xmlContent = BuildStartupTaskXml(
             userId: currentUser.AccountName,
             delaySeconds: Math.Max(0, config.StartupTask.DelaySeconds),
             executablePath: resolvedExe,
-            workingDirectory: workingDirectory);
+            workingDirectory: workingDirectory,
+            arguments: arguments);
 
         string tempXmlPath = Path.Combine(Path.GetTempPath(), $"eslinga-task-{Guid.NewGuid():N}.xml");
         try
@@ -189,7 +193,8 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         string userId,
         int delaySeconds,
         string executablePath,
-        string workingDirectory)
+        string workingDirectory,
+        string? arguments = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
@@ -198,13 +203,19 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         string escapedUser = SecurityElement.Escape(userId);
         string escapedExe = SecurityElement.Escape(Path.GetFullPath(executablePath));
         string escapedWorkDir = SecurityElement.Escape(Path.GetFullPath(workingDirectory));
+        string argumentsElement = string.IsNullOrWhiteSpace(arguments)
+            ? string.Empty
+            : $"\r\n      <Arguments>{SecurityElement.Escape(arguments.Trim())}</Arguments>";
+        string executionTimeLimit = Path.GetFileName(executablePath).Equals("eslinga-gancho.exe", StringComparison.OrdinalIgnoreCase)
+            ? "PT0S"
+            : "PT5M";
         int clampedDelay = Math.Max(0, delaySeconds);
 
         return $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
               <RegistrationInfo>
-                <Description>Launches Eslinga in the system tray with elevated privileges at logon without a UAC prompt.</Description>
+                <Description>Launches Eslinga in the background with elevated privileges at logon without a UAC prompt.</Description>
               </RegistrationInfo>
               <Triggers>
                 <LogonTrigger>
@@ -236,7 +247,7 @@ public sealed class ScheduledTaskService : IScheduledTaskService
                 <Hidden>false</Hidden>
                 <RunOnlyIfIdle>false</RunOnlyIfIdle>
                 <WakeToRun>false</WakeToRun>
-                <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+                <ExecutionTimeLimit>{executionTimeLimit}</ExecutionTimeLimit>
                 <RestartOnFailure>
                   <Interval>PT1M</Interval>
                   <Count>3</Count>
@@ -245,7 +256,7 @@ public sealed class ScheduledTaskService : IScheduledTaskService
               </Settings>
               <Actions Context="Author">
                 <Exec>
-                  <Command>{escapedExe}</Command>
+                  <Command>{escapedExe}</Command>{argumentsElement}
                   <WorkingDirectory>{escapedWorkDir}</WorkingDirectory>
                 </Exec>
               </Actions>
@@ -296,6 +307,12 @@ public sealed class ScheduledTaskService : IScheduledTaskService
         if (!string.IsNullOrWhiteSpace(overridePath))
         {
             return Path.GetFullPath(overridePath);
+        }
+
+        string siblingGancho = Path.Combine(AppContext.BaseDirectory, "eslinga-gancho.exe");
+        if (File.Exists(siblingGancho))
+        {
+            return Path.GetFullPath(siblingGancho);
         }
 
         if (!string.IsNullOrWhiteSpace(Environment.ProcessPath))

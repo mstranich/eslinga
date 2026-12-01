@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Eslinga.App;
+using Eslinga.Cli;
 using Eslinga.Core.Configuration;
 using Eslinga.Core.Docker;
 using Eslinga.Core.Engine;

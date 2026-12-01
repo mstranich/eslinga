@@ -1,7 +1,4 @@
 using System.IO.Pipes;
-using System.Security.AccessControl;
-using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Eslinga.Core.Configuration;
@@ -32,7 +29,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
         InstanceId = string.IsNullOrWhiteSpace(instanceId) ? GetDefaultUserInstanceId() : instanceId.Trim();
         PipeName = $"eslinga-ipc-{InstanceId}";
 
-        (Mutex mutex, string mutexName, bool owns) = AcquireMutex(InstanceId);
+        (Mutex mutex, string mutexName, bool owns) = UserPipeSecurity.AcquireUserMutex("Eslinga.SingleInstance", InstanceId);
         _mutex = mutex;
         MutexName = mutexName;
         _ownsMutex = owns;
@@ -158,7 +155,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
             NamedPipeServerStream? server = null;
             try
             {
-                server = CreateSecuredPipeServer(PipeName);
+                server = UserPipeSecurity.CreateSecuredPipeServer(PipeName);
                 await server.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
                 await HandleClientAsync(server, handler, cancellationToken).ConfigureAwait(false);
             }
@@ -213,65 +210,5 @@ public sealed class SingleInstanceCoordinator : IDisposable
         await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static NamedPipeServerStream CreateSecuredPipeServer(string pipeName)
-    {
-        PipeSecurity security = new();
-        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-        if (identity.User is not null)
-        {
-            security.AddAccessRule(new PipeAccessRule(identity.User, PipeAccessRights.FullControl, AccessControlType.Allow));
-        }
-
-        SecurityIdentifier adminsSid = new(WellKnownSidType.BuiltinAdministratorsSid, null);
-        security.AddAccessRule(new PipeAccessRule(adminsSid, PipeAccessRights.FullControl, AccessControlType.Allow));
-
-        return NamedPipeServerStreamAcl.Create(
-            pipeName,
-            PipeDirection.InOut,
-            NamedPipeServerStream.MaxAllowedServerInstances,
-            PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous,
-            inBufferSize: 0,
-            outBufferSize: 0,
-            security);
-    }
-
-    private static (Mutex Mutex, string Name, bool Owns) AcquireMutex(string instanceId)
-    {
-        string globalName = $@"Global\Eslinga.SingleInstance.{instanceId}";
-        try
-        {
-            Mutex globalMutex = new(initiallyOwned: false, globalName);
-            bool owns = TryAcquire(globalMutex);
-            return (globalMutex, globalName, owns);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            string localName = $@"Local\Eslinga.SingleInstance.{instanceId}";
-            Mutex localMutex = new(initiallyOwned: false, localName);
-            bool owns = TryAcquire(localMutex);
-            return (localMutex, localName, owns);
-        }
-    }
-
-    private static bool TryAcquire(Mutex mutex)
-    {
-        try
-        {
-            return mutex.WaitOne(0, exitContext: false);
-        }
-        catch (AbandonedMutexException)
-        {
-            // Previous primary exited abnormally; ownership is now transferred to us.
-            return true;
-        }
-    }
-
-    private static string GetDefaultUserInstanceId()
-    {
-        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-        string raw = identity.User?.Value ?? identity.Name;
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
-        return Convert.ToHexString(hash[..8]).ToLowerInvariant();
-    }
+    private static string GetDefaultUserInstanceId() => UserPipeSecurity.GetDefaultUserInstanceId();
 }

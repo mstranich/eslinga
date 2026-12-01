@@ -31,5 +31,10 @@ public sealed partial class EslingaJsonContext : JsonSerializerContext;
     PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(IpcMessage))]
 [JsonSerializable(typeof(IpcResponse))]
+[JsonSerializable(typeof(GanchoRequest))]
+[JsonSerializable(typeof(GanchoResponse))]
+[JsonSerializable(typeof(GanchoStatusDto))]
+[JsonSerializable(typeof(GanchoLanSnapshotDto))]
+[JsonSerializable(typeof(GanchoLanBindingDto))]
 [JsonSerializable(typeof(LogEntry))]
 public sealed partial class CompactEslingaJsonContext : JsonSerializerContext;

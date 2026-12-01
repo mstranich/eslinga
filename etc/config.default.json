@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "distributionName": "bare-docker",
+  "distributionName": "eslinga-marco",
   "paths": {
-    "distributionDirectory": "../runtime/bare-docker",
+    "distributionDirectory": "../runtime/eslinga-marco",
     "dataVhdx": "../runtime/data.vhdx",
     "downloads": "../runtime/downloads",
     "logs": "../runtime/logs",
@@ -16,13 +16,12 @@
     "dockerDataRoot": "/mnt/docker-data/docker"
   },
   "startupTask": {
-    "name": "Docker Engine for WSL",
+    "name": "Eslinga Gancho",
     "delaySeconds": 30
   },
   "lanExposure": {
     "enabled": true,
-    "taskName": "Docker Engine for WSL - LAN exposure",
-    "ruleNamePrefix": "bwd LAN",
+    "ruleNamePrefix": "Eslinga - LAN exposure",
     "firewallProfile": "Private"
   },
   "windowsCli": {
