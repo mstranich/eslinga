@@ -1,4 +1,4 @@
-# bare-wsl-docker
+# Eslinga
 
 ## 🚨 CRITICAL: Before ANY Task
 
