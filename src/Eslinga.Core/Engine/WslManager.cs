@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Eslinga.Core.Processes;
 
@@ -18,6 +20,7 @@ public interface IWslManager
     Task<ProcessRunResult> RunScriptAsync(string distributionName, string script, string user = "root", bool throwOnError = true, CancellationToken cancellationToken = default);
     Task<string> RunCommandOutputAsync(string distributionName, string command, string user = "root", bool allowFailure = false, CancellationToken cancellationToken = default);
     Task<bool> IsDockerEngineRunningAsync(string distributionName, CancellationToken cancellationToken = default);
+    Task<IPAddress?> GetDistroIpv4AddressAsync(string distributionName, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -198,6 +201,94 @@ public sealed class WslManager : IWslManager
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         return string.Equals(state, "running", StringComparison.Ordinal);
+    }
+
+    public async Task<IPAddress?> GetDistroIpv4AddressAsync(string distributionName, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(distributionName);
+
+        string output = await RunCommandOutputAsync(
+            distributionName,
+            "ip -4 -o addr show scope global",
+            allowFailure: true,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        return ParseDistroIpv4Address(output);
+    }
+
+    public static IPAddress? ParseDistroIpv4Address(string? ipAddrOutput)
+    {
+        if (string.IsNullOrWhiteSpace(ipAddrOutput))
+        {
+            return null;
+        }
+
+        IPAddress? fallbackCandidate = null;
+        string[] lines = ipAddrOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (string line in lines)
+        {
+            string[] tokens = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length < 4)
+            {
+                continue;
+            }
+
+            string iface = tokens[1];
+            int atIdx = iface.IndexOf('@');
+            if (atIdx > 0)
+            {
+                iface = iface[..atIdx];
+            }
+
+            if (IsIgnoredDistroInterface(iface))
+            {
+                continue;
+            }
+
+            for (int i = 2; i < tokens.Length - 1; i++)
+            {
+                if (!string.Equals(tokens[i], "inet", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string cidr = tokens[i + 1];
+                int slashIdx = cidr.IndexOf('/');
+                string ipText = slashIdx > 0 ? cidr[..slashIdx] : cidr;
+
+                if (IPAddress.TryParse(ipText, out IPAddress? parsed) &&
+                    parsed.AddressFamily == AddressFamily.InterNetwork &&
+                    !IPAddress.IsLoopback(parsed))
+                {
+                    if (string.Equals(iface, "eth0", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return parsed;
+                    }
+
+                    fallbackCandidate ??= parsed;
+                }
+
+                break;
+            }
+        }
+
+        return fallbackCandidate;
+    }
+
+    private static bool IsIgnoredDistroInterface(string iface)
+    {
+        return string.Equals(iface, "lo", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("docker", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("br-", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("veth", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("virbr", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("cni", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("flannel", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("tun", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("tap", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("wg", StringComparison.OrdinalIgnoreCase) ||
+               iface.StartsWith("tailscale", StringComparison.OrdinalIgnoreCase);
     }
 
     public static string CleanOutput(string text)

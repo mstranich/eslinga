@@ -112,4 +112,48 @@ public sealed class PublishedPortCalculatorTests
         Assert.Equal("first", eligible[0].ContainerName);
         Assert.Equal(new LanPortKey(8080, LanProtocol.Udp), eligible[1].Key);
     }
+
+    [Theory]
+    [InlineData("0.0.0.0", 8080, "192.168.1.2", PortBindScope.Lan, "192.168.1.2", "192.168.1.2:8080")]
+    [InlineData("::", 8080, "192.168.1.2", PortBindScope.Lan, "192.168.1.2", "192.168.1.2:8080")]
+    [InlineData(null, 8080, "192.168.1.2", PortBindScope.Lan, "192.168.1.2", "192.168.1.2:8080")]
+    [InlineData("127.0.0.1", 9117, "192.168.1.2", PortBindScope.Local, "127.0.0.1", "127.0.0.1:9117")]
+    [InlineData("localhost", 9117, "192.168.1.2", PortBindScope.Local, "127.0.0.1", "127.0.0.1:9117")]
+    [InlineData("::1", 9117, "192.168.1.2", PortBindScope.Local, "127.0.0.1", "127.0.0.1:9117")]
+    [InlineData("192.168.1.50", 9091, "192.168.1.2", PortBindScope.Lan, "192.168.1.50", "192.168.1.50:9091")]
+    public void PortEndpointClassifier_ResolveEndpoint_MapsWildcardLoopbackAndExplicitIps(
+        string? rawHostIp,
+        int publicPort,
+        string? lanAddress,
+        PortBindScope expectedScope,
+        string expectedHost,
+        string expectedHostPort)
+    {
+        ResolvedPortEndpoint resolved = PortEndpointClassifier.ResolveEndpoint(rawHostIp, publicPort, lanAddress);
+
+        Assert.Equal(expectedScope, resolved.Scope);
+        Assert.Equal(expectedHost, resolved.Host);
+        Assert.Equal(expectedHostPort, resolved.HostPort);
+    }
+
+    [Theory]
+    [InlineData(80, 8080, "tcp", true)]
+    [InlineData(443, 8443, "tcp", true)]
+    [InlineData(9091, 9091, "tcp", true)]
+    [InlineData(9117, 9117, "tcp", true)]
+    [InlineData(51413, 51413, "tcp", false)]
+    [InlineData(5432, 5432, "tcp", false)]
+    [InlineData(3306, 3306, "tcp", false)]
+    [InlineData(6379, 6379, "tcp", false)]
+    [InlineData(22, 2222, "tcp", false)]
+    [InlineData(80, 10080, "tcp", false)]
+    [InlineData(51413, 51413, "udp", false)]
+    public void PortEndpointClassifier_IsHttpBrowserCandidate_FiltersNonHttpAndUnsafePorts(
+        int privatePort,
+        int publicPort,
+        string protocol,
+        bool expected)
+    {
+        Assert.Equal(expected, PortEndpointClassifier.IsHttpBrowserCandidate(privatePort, publicPort, protocol));
+    }
 }

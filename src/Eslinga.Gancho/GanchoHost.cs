@@ -14,6 +14,8 @@ namespace Eslinga.Gancho;
 /// </summary>
 public sealed class GanchoHost : IAsyncDisposable
 {
+    private static readonly string[] LifecycleEventActions = ["start", "die", "stop", "destroy"];
+
     private readonly ConfigStore _configStore;
     private readonly ConfigLoadResult _initialConfig;
     private readonly IElevationService _elevationService;
@@ -467,12 +469,12 @@ public sealed class GanchoHost : IAsyncDisposable
             {
                 using IDockerApiClient docker = _dockerClientFactory(_config);
                 DockerEventStream stream = new(docker, _logger);
-                await foreach (DockerEventDto _ in stream.WatchAsync(DockerApiClient.DefaultContainerEventActions, cancellationToken)
+                await foreach (DockerEventDto _ in stream.WatchAsync(LifecycleEventActions, cancellationToken)
                     .ConfigureAwait(false))
                 {
-                    if (_lanCoordinator is not null)
+                    if (_lanCoordinator is null)
                     {
-                        await _lanCoordinator.ReconcileOnceAsync(cancellationToken).ConfigureAwait(false);
+                        await EnsureLanCoordinatorStartedAsync(cancellationToken).ConfigureAwait(false);
                     }
                 }
             }

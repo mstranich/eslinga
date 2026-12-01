@@ -49,7 +49,14 @@ internal static class Program
                 }
 
                 ILanExposureCoordinator CreateLanCoordinator(LanExposureConfig lanCfg, IDockerApiClient docker)
-                    => new LanExposureCoordinator(lanCfg, docker, firewall, new HostNetworkMonitor(), legacyCleanup, logger: logger);
+                    => new LanExposureCoordinator(
+                        lanCfg,
+                        docker,
+                        firewall,
+                        new HostNetworkMonitor(),
+                        legacyCleanup,
+                        logger: logger,
+                        udpTargetAddressResolver: ct => wsl.GetDistroIpv4AddressAsync(configResult.Config.DistributionName, ct));
 
                 ILanExposureBridge lanBridge = new NativeLanExposureBridge(legacyCleanup, coordinator: null, logger: logger);
                 LifecycleService lifecycle = new(wsl, vhdx, networkResolver, envService, lanBridge, processRunner, logger);

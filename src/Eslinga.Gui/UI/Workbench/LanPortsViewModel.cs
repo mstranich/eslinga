@@ -50,6 +50,7 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
     private readonly IDeElevatedProcessLauncher _deElevatedLauncher;
     private readonly IEslingaLogger _logger;
     private readonly Action<Action> _uiPost;
+    private readonly IDisposable _stateSubscription;
 
     private ILanExposureCoordinator? _coordinator;
     private LanExposureSnapshot? _lastSnapshot;
@@ -77,7 +78,9 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
         _uiPost = uiPost ?? (action => action());
 
         AttachCoordinator(_trayVm.ActiveLanCoordinator);
-        L.PropertyChanged += (_, _) => _uiPost(OnLocalizationChanged);
+        _trayVm.PropertyChanged += OnTrayVmPropertyChanged;
+        L.PropertyChanged += OnLocalizationPropertyChanged;
+        _stateSubscription = _trayVm.StateObservable.Subscribe(new DelegateObserver<EngineStateSnapshot>(OnEngineStateSnapshot));
     }
 
     public LocalizationService L => _trayVm.L;
@@ -188,7 +191,7 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
             IReadOnlyList<DesiredLanPort> eligible = PublishedPortCalculator.ComputeEligiblePorts(containers);
             string hostIp = _trayVm.LanAddress ?? "127.0.0.1";
             string prefix = cfg.Config.LanExposure.RuleNamePrefix;
-            bool elevated = _trayVm.ShowAdminBadge;
+            bool hasActiveSync = _trayVm.ShowAdminBadge || _trayVm.IsGanchoConnected;
 
             _uiPost(() =>
             {
@@ -200,9 +203,11 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
                 {
                     string proto = port.Key.Protocol == LanProtocol.Udp ? "UDP" : "TCP";
                     string copyAddr = $"{hostIp}:{port.Key.Port}";
-                    string? url = port.Key.Protocol == LanProtocol.Tcp ? $"http://{copyAddr}" : null;
-                    string statusText = elevated ? L.LanStatusActive : L.LanStatusPendingElevation;
-                    string statusColor = elevated ? "#22C55E" : "#F59E0B";
+                    string? url = PortEndpointClassifier.IsHttpBrowserCandidate(port.PrivatePort, port.Key.Port, proto)
+                        ? $"http://{copyAddr}"
+                        : null;
+                    string statusText = hasActiveSync ? L.LanStatusActive : L.LanStatusPendingElevation;
+                    string statusColor = hasActiveSync ? "#22C55E" : "#F59E0B";
 
                     Rows.Add(new LanPortRowItem(
                         ContainerName: port.ContainerName,
@@ -393,10 +398,33 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
         }
 
         _disposed = true;
+        _trayVm.PropertyChanged -= OnTrayVmPropertyChanged;
+        L.PropertyChanged -= OnLocalizationPropertyChanged;
+        _stateSubscription.Dispose();
         if (_coordinator is not null)
         {
             _coordinator.SnapshotChanged -= OnCoordinatorSnapshotChanged;
             _coordinator = null;
+        }
+    }
+
+    private void OnTrayVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName) ||
+            e.PropertyName is nameof(TrayFlyoutViewModel.IsGanchoConnected) or nameof(TrayFlyoutViewModel.ShowAdminBadge))
+        {
+            _uiPost(() => OnPropertyChanged(nameof(ShowReadOnlyElevationHint)));
+        }
+    }
+
+    private void OnLocalizationPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        => _uiPost(OnLocalizationChanged);
+
+    private void OnEngineStateSnapshot(EngineStateSnapshot snapshot)
+    {
+        if (!_disposed && _coordinator is null && snapshot.LanSnapshot is not null)
+        {
+            ApplySnapshot(snapshot.LanSnapshot);
         }
     }
 
@@ -417,7 +445,9 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
             {
                 string proto = b.Key.Protocol == LanProtocol.Udp ? "UDP" : "TCP";
                 string copyAddr = $"{b.ListenAddress}:{b.Key.Port}";
-                string? browserUrl = b.Key.Protocol == LanProtocol.Tcp && b.Status == LanPortBindingStatus.Active
+                string? browserUrl = b.Key.Protocol == LanProtocol.Tcp &&
+                                     b.Status == LanPortBindingStatus.Active &&
+                                     PortEndpointClassifier.IsHttpBrowserCandidate(b.PrivatePort, b.Key.Port, "tcp")
                     ? $"http://{copyAddr}"
                     : null;
 

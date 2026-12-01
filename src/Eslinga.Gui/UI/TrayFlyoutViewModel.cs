@@ -13,7 +13,7 @@ using Eslinga.Core.Security;
 
 namespace Eslinga.Gui.UI;
 
-public sealed record BrowserPortTarget(int Port, string Url, string MenuLabel);
+public sealed record BrowserPortTarget(int Port, string Url, string MenuLabel, bool IsLocal = false);
 
 public sealed record FlyoutServiceItem(
     string ContainerId,
@@ -108,7 +108,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         _clipboardCopy = clipboardCopy;
 
         _lanExposureEnabled = initialConfig.Config.LanExposure.Enabled;
-        L.PropertyChanged += (_, _) => _uiPost(UpdateLocalizedPresentation);
+        L.PropertyChanged += (_, _) => _uiPost(() => UpdateLocalizedPresentation(rebuildServices: true));
         _isConstructing = true;
         try
         {
@@ -949,7 +949,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         }
     }
 
-    private void UpdateLocalizedPresentation()
+    private void UpdateLocalizedPresentation(bool rebuildServices = false)
     {
         string stateLabel = _engineState switch
         {
@@ -973,20 +973,32 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         StatusSubtitle = string.Join(" · ", parts);
         CountsSummary = L.FormatCounts(_runningContainers, _totalContainers, _tcpCount, _udpCount);
 
-        for (int i = 0; i < Services.Count; i++)
+        if (rebuildServices && StateStore.Current.Containers.Count > 0)
         {
-            FlyoutServiceItem existing = Services[i];
-            IReadOnlyList<BrowserPortTarget>? updatedTargets = existing.BrowserTargets?
-                .Select(t => t with { MenuLabel = L.FormatOpenPortItem(t.Port) })
-                .ToList();
-
-            Services[i] = existing with
+            List<FlyoutServiceItem> rebuilt = BuildServiceItems(StateStore.Current.Containers, StateStore.Current.LanSnapshot);
+            Services.Clear();
+            foreach (FlyoutServiceItem item in rebuilt)
             {
-                OpenLabel = L.OpenButton,
-                OpenDropdownLabel = L.OpenDropdownButton,
-                CopyLabel = L.CopyButton,
-                BrowserTargets = updatedTargets
-            };
+                Services.Add(item);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < Services.Count; i++)
+            {
+                FlyoutServiceItem existing = Services[i];
+                IReadOnlyList<BrowserPortTarget>? updatedTargets = existing.BrowserTargets?
+                    .Select(t => t with { MenuLabel = L.FormatOpenScopedPortItem(t.Port, t.IsLocal) })
+                    .ToList();
+
+                Services[i] = existing with
+                {
+                    OpenLabel = L.OpenButton,
+                    OpenDropdownLabel = L.OpenDropdownButton,
+                    CopyLabel = L.CopyButton,
+                    BrowserTargets = updatedTargets
+                };
+            }
         }
 
         OnPropertyChanged(nameof(EmptyServicesText));
@@ -997,33 +1009,74 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         IReadOnlyList<DockerContainerSummaryDto> containers,
         LanExposureSnapshot? lanSnapshot)
     {
-        string hostIp = lanSnapshot?.ListenAddress ?? _lanAddress ?? "127.0.0.1";
+        string? hostIp = lanSnapshot?.ListenAddress ?? _lanAddress;
         List<FlyoutServiceItem> items = [];
 
         foreach (DockerContainerSummaryDto c in containers.Where(static c => c.IsRunning))
         {
-            List<DockerPortDto> lanPorts = (c.Ports ?? [])
-                .Where(static p => p.PublicPort is > 0 && (string.IsNullOrWhiteSpace(p.Ip) || p.Ip is "0.0.0.0" or "::"))
-                .DistinctBy(static p => (p.PublicPort, p.Type))
-                .OrderBy(static p => p.PublicPort)
-                .ToList();
+            List<(DockerPortDto Port, string Protocol, ResolvedPortEndpoint Endpoint)> publishedPorts = [];
+            HashSet<(int PublicPort, string Protocol, PortBindScope Scope, string HostPort)> seenPublished = [];
 
-            if (lanPorts.Count == 0)
+            foreach (DockerPortDto p in (c.Ports ?? []).OrderBy(static p => p.PublicPort ?? 0))
+            {
+                if (p.PublicPort is not (>= 1 and <= 65535))
+                {
+                    continue;
+                }
+
+                string proto = string.IsNullOrWhiteSpace(p.Type) ? "tcp" : p.Type.Trim().ToLowerInvariant();
+                ResolvedPortEndpoint endpoint = PortEndpointClassifier.ResolveEndpoint(p.Ip, p.PublicPort.Value, hostIp);
+                if (seenPublished.Add((p.PublicPort.Value, proto, endpoint.Scope, endpoint.HostPort)))
+                {
+                    publishedPorts.Add((p, proto, endpoint));
+                }
+            }
+
+            if (publishedPorts.Count == 0)
             {
                 continue;
             }
 
-            string summary = string.Join(" · ", lanPorts.Select(static p => $"{p.PublicPort}/{(string.IsNullOrWhiteSpace(p.Type) ? "tcp" : p.Type.ToLowerInvariant())}"));
-            List<BrowserPortTarget> browserTargets = lanPorts
-                .Where(static p => !string.Equals(p.Type, "udp", StringComparison.OrdinalIgnoreCase))
-                .Select(p =>
-                {
-                    int port = p.PublicPort!.Value;
-                    return new BrowserPortTarget(port, $"http://{hostIp}:{port}", L.FormatOpenPortItem(port));
-                })
-                .ToList();
+            publishedPorts.Sort(static (a, b) =>
+            {
+                int cmp = a.Port.PublicPort!.Value.CompareTo(b.Port.PublicPort!.Value);
+                if (cmp != 0) return cmp;
+                cmp = string.Compare(a.Protocol, b.Protocol, StringComparison.Ordinal);
+                return cmp != 0 ? cmp : a.Endpoint.Scope.CompareTo(b.Endpoint.Scope);
+            });
 
-            string copyAddress = $"{hostIp}:{lanPorts[0].PublicPort}";
+            string summary = string.Join(" · ", publishedPorts
+                .DistinctBy(static x => (x.Port.PublicPort, x.Protocol, x.Endpoint.Scope))
+                .Select(x => x.Endpoint.Scope == PortBindScope.Local
+                    ? $"{x.Port.PublicPort}/{x.Protocol} ({L.PortScopeLocal})"
+                    : $"{x.Port.PublicPort}/{x.Protocol}"));
+
+            List<BrowserPortTarget> browserTargets = [];
+            HashSet<string> seenTargetUrls = new(StringComparer.OrdinalIgnoreCase);
+            string? firstCandidateHostPort = null;
+
+            foreach ((DockerPortDto portDto, string proto, ResolvedPortEndpoint endpoint) in publishedPorts)
+            {
+                int publicPort = portDto.PublicPort!.Value;
+                if (!PortEndpointClassifier.IsHttpBrowserCandidate(portDto.PrivatePort, publicPort, proto))
+                {
+                    continue;
+                }
+
+                firstCandidateHostPort ??= endpoint.HostPort;
+                string url = $"http://{endpoint.HostPort}";
+                if (seenTargetUrls.Add(url))
+                {
+                    bool isLocal = endpoint.Scope == PortBindScope.Local;
+                    browserTargets.Add(new BrowserPortTarget(
+                        publicPort,
+                        url,
+                        L.FormatOpenScopedPortItem(publicPort, isLocal),
+                        IsLocal: isLocal));
+                }
+            }
+
+            string copyAddress = firstCandidateHostPort ?? publishedPorts[0].Endpoint.HostPort;
             string? browserUrl = browserTargets.Count > 0 ? browserTargets[0].Url : null;
 
             items.Add(new FlyoutServiceItem(

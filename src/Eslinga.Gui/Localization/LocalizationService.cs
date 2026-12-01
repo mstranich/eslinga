@@ -84,13 +84,22 @@ public sealed class LocalizationService : INotifyPropertyChanged
     public string LanExposureTitle => IsSpanish ? "Exponer puertos en la red local" : "Expose ports on local network";
     public string LanExposureDescription => IsSpanish ? "Permite acceso LAN (TCP y UDP)" : "Allow LAN access (TCP & UDP)";
 
-    public string ActiveServicesHeader => IsSpanish ? "Servicios accesibles en LAN" : "LAN-accessible services";
+    public string ActiveServicesHeader => IsSpanish ? "Servicios activos" : "Active services";
     public string NoExposedServices => IsSpanish ? "Sin servicios expuestos actualmente." : "No exposed services right now.";
     public string EngineStoppedHint => IsSpanish ? "El motor está detenido." : "Engine is stopped.";
 
     public string OpenButton => IsSpanish ? "Abrir" : "Open";
     public string OpenDropdownButton => IsSpanish ? "Abrir ▾" : "Open ▾";
     public string FormatOpenPortItem(int port) => IsSpanish ? $"Abrir :{port}" : $"Open :{port}";
+    public string FormatOpenScopedPortItem(int port, bool isLocal) => isLocal
+        ? (IsSpanish ? $"Abrir :{port} (Local)" : $"Open :{port} (Local)")
+        : FormatOpenPortItem(port);
+    public string PortScopeLan => "LAN";
+    public string PortScopeLocal => "Local";
+    public string PortScopeInternal => IsSpanish ? "Interno" : "Internal";
+    public string PortInternalOnlyHint => IsSpanish
+        ? "Solo red interna de Docker (sin publicar en Windows)"
+        : "Internal Docker network only (not published to Windows)";
     public string CopyButton => IsSpanish ? "Copiar" : "Copy";
 
     public string StatusUacCancelled => IsSpanish
@@ -148,7 +157,7 @@ public sealed class LocalizationService : INotifyPropertyChanged
         : "Select a container from the list to inspect logs, ports, and metrics.";
 
     public string SubTabLogs => "Logs";
-    public string SubTabLanPorts => IsSpanish ? "Puertos LAN" : "LAN Ports";
+    public string SubTabLanPorts => IsSpanish ? "Puertos" : "Ports";
     public string SubTabStats => "Stats";
     public string SubTabEnv => "Env";
     public string SubTabConfig => "Config";
@@ -207,6 +216,9 @@ public sealed class LocalizationService : INotifyPropertyChanged
     public string LanReadOnlyHint => IsSpanish
         ? "La sincronización activa de reenvío y firewall requiere permisos de administrador."
         : "Active forwarding and firewall synchronization requires administrator permissions.";
+    public string LanScopePolicyHint => IsSpanish
+        ? "Aquí solo aparecen los puertos compartidos con otros equipos de la red local (publicados en 0.0.0.0). Los servicios privados de esta PC (en 127.0.0.1) siguen accesibles desde Contenedores o la bandeja."
+        : "Only ports shared with other devices on your local network (published on 0.0.0.0) appear here. Services private to this PC (on 127.0.0.1) remain accessible from Containers or the tray.";
 
     // Engine & Maintenance tab
     public string StorageSectionTitle => IsSpanish ? "Almacenamiento y motor" : "Storage & Engine";

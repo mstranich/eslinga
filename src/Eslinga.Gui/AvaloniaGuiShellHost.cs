@@ -84,7 +84,8 @@ internal sealed class AvaloniaGuiShellHost
                     firewall,
                     networkMonitor,
                     legacyCleanup,
-                    logger: _logger);
+                    logger: _logger,
+                    udpTargetAddressResolver: ct => wsl.GetDistroIpv4AddressAsync(_config.Config.DistributionName, ct));
             }
             catch (Exception ex)
             {
@@ -112,7 +113,8 @@ internal sealed class AvaloniaGuiShellHost
                 firewall,
                 new HostNetworkMonitor(),
                 legacyCleanup,
-                logger: _logger),
+                logger: _logger,
+                udpTargetAddressResolver: ct => wsl.GetDistroIpv4AddressAsync(_config.Config.DistributionName, ct)),
             configStore: configStore,
             uiPost: PostToUi,
             clipboardCopy: App.CopyToClipboard,

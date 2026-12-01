@@ -1,3 +1,4 @@
+using System.Net;
 using Eslinga.Core.Engine;
 using Eslinga.Tests.TestHelpers;
 using Xunit;
@@ -133,5 +134,36 @@ public sealed class WslAndVhdxTests : IDisposable
         Assert.Contains(runner.Invocations, i => i.FileName == "diskpart.exe");
         Assert.Contains(runner.Invocations, i => i.FileName == "wsl.exe" && i.JoinedArguments.Contains("--mount", StringComparison.Ordinal));
         Assert.Contains(runner.Invocations, i => i.DecodedWslScript?.Contains("mkfs.ext4 -F -L 'dockerd-data' '/dev/sdc'", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public async Task GetDistroIpv4Address_ParsesValidEth0IpAndRejectsEmptyInvalidOrLoopback()
+    {
+        const string sampleOutput = """
+            1: lo    inet 10.255.255.254/32 brd 10.255.255.254 scope global lo\       valid_lft forever preferred_lft forever
+            2: eth0    inet 172.25.94.81/20 brd 172.25.95.255 scope global eth0\       valid_lft forever preferred_lft forever
+            3: br-1a556446e949    inet 172.20.0.1/16 brd 172.20.255.255 scope global br-1a556446e949\       valid_lft forever preferred_lft forever
+            4: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\       valid_lft forever preferred_lft forever
+            6: br-e563b540e8d0    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-e563b540e8d0\       valid_lft forever preferred_lft forever
+            16: virbr0    inet 192.168.122.1/24 brd 192.168.122.255 scope global virbr0\       valid_lft forever preferred_lft forever
+            """;
+
+        MockProcessRunner runnerOk = new();
+        runnerOk.When(i => i.WslCommand == "ip -4 -o addr show scope global",
+            0,
+            stdout: sampleOutput);
+
+        WslManager wslOk = new(runnerOk);
+        IPAddress? resolved = await wslOk.GetDistroIpv4AddressAsync("bare-docker");
+        Assert.Equal(IPAddress.Parse("172.25.94.81"), resolved);
+
+        Assert.Null(WslManager.ParseDistroIpv4Address("""
+            1: lo    inet 127.0.0.1/8 scope global lo\       valid_lft forever
+            4: docker0    inet 172.17.0.1/16 scope global docker0\       valid_lft forever
+            6: br-e563b540e8d0    inet 172.18.0.1/16 scope global br-e563b540e8d0\       valid_lft forever
+            """));
+
+        Assert.Null(WslManager.ParseDistroIpv4Address(string.Empty));
+        Assert.Null(WslManager.ParseDistroIpv4Address("not-an-ip"));
     }
 }

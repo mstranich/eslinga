@@ -86,6 +86,45 @@ public sealed class TrayFlyoutTests
     }
 
     [Fact]
+    public async Task ViewModel_IncludesLoopbackBoundContainersInServicesWithLocalUrl()
+    {
+        FakeElevationService elevation = new(isElevated: false);
+        FakeRelauncher relauncher = new(ElevationRelaunchStatus.Launched);
+        FakeDeElevatedLauncher browserLauncher = new();
+
+        ConfigLoadResult cfg = new(
+            EslingaConfig.CreateDefault(),
+            new ResolvedConfigPaths("d", "v", "dl", "logs", "bk", "certs"),
+            @"C:\fake\etc\config.json",
+            @"C:\fake\etc",
+            false);
+
+        TrayFlyoutViewModel vm = new(
+            cfg,
+            new LocalizationService(AppLanguagePreference.English),
+            elevation,
+            relauncher,
+            browserLauncher,
+            new EslingaLogger([]),
+            _ => new DockerApiClient(
+                new StubDockerHandler("""[{"Id":"j1","Names":["/servarr-jackett-1"],"State":"running","Ports":[{"IP":"127.0.0.1","PrivatePort":9117,"PublicPort":9117,"Type":"tcp"}]}]"""),
+                new Uri("https://127.0.0.1:2376")),
+            () => new FakeLifecycleService(),
+            () => new FakeScheduledTaskService());
+
+        await vm.RefreshStateAsync();
+
+        FlyoutServiceItem svc = Assert.Single(vm.Services);
+        Assert.Equal("servarr-jackett-1", svc.ContainerName);
+        Assert.Equal("http://127.0.0.1:9117", svc.BrowserUrl);
+        Assert.Equal("127.0.0.1:9117", svc.CopyAddress);
+        Assert.Contains("Local", svc.PortsSummary, StringComparison.Ordinal);
+
+        vm.OpenServiceInBrowser(svc);
+        Assert.Equal("http://127.0.0.1:9117", browserLauncher.LastUrl);
+    }
+
+    [Fact]
     public void Program_TryExtractGuiStartupArgs_RecognizesElevatedAndTrayGuiLaunch()
     {
         Assert.True(Program.TryExtractGuiStartupArgs([], out string? action0, out _, out bool tray0));
@@ -190,7 +229,7 @@ public sealed class TrayFlyoutTests
         public Task UnregisterTaskAsync(string taskName, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private sealed class StubDockerHandler : HttpMessageHandler
+    private sealed class StubDockerHandler(string? containersJson = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -200,7 +239,7 @@ public sealed class TrayFlyoutTests
                 "/_ping" => "OK",
                 "/version" => """{"Version":"27.5.1","ApiVersion":"1.47"}""",
                 "/info" => """{"Containers":1,"ContainersRunning":1,"ContainersPaused":0,"ContainersStopped":0,"Images":1,"NCPU":4,"MemTotal":8589934592}""",
-                "/containers/json" => """[{"Id":"abc","Names":["/plantuml"],"State":"running","Ports":[{"IP":"0.0.0.0","PrivatePort":8080,"PublicPort":8080,"Type":"tcp"}]}]""",
+                "/containers/json" => containersJson ?? """[{"Id":"abc","Names":["/plantuml"],"State":"running","Ports":[{"IP":"0.0.0.0","PrivatePort":8080,"PublicPort":8080,"Type":"tcp"}]}]""",
                 _ => "{}"
             };
 

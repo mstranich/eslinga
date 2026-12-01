@@ -9,6 +9,7 @@ using Eslinga.Gui.UI.Workbench;
 using Eslinga.Core.Configuration;
 using Eslinga.Core.Docker;
 using Eslinga.Core.Engine;
+using Eslinga.Core.Ipc;
 using Eslinga.Core.Logging;
 using Eslinga.Core.Networking;
 using Eslinga.Core.Security;
@@ -301,11 +302,359 @@ public sealed class WorkbenchTests
         wb.Dispose();
     }
 
+    [Fact]
+    public async Task ContainersViewModel_LoopbackAndLanPorts_ResolveScopeAddressAndOpenUrlCorrectly()
+    {
+        FakeDockerApiClient docker = new()
+        {
+            CustomContainers =
+            [
+                new DockerContainerSummaryDto(
+                    "c-jackett",
+                    ["/servarr-jackett-1"],
+                    "lscr.io/linuxserver/jackett:latest",
+                    "img-j",
+                    "/init",
+                    0,
+                    "running",
+                    "Up 10m",
+                    [
+                        new DockerPortDto("127.0.0.1", 9117, 9117, "tcp"),
+                        new DockerPortDto("0.0.0.0", 80, 8080, "tcp"),
+                        new DockerPortDto("::", 80, 8080, "tcp")
+                    ],
+                    null,
+                    null)
+            ],
+            CustomInspects = new Dictionary<string, DockerContainerInspectDto>(StringComparer.Ordinal)
+            {
+                ["c-jackett"] = new DockerContainerInspectDto(
+                    "c-jackett",
+                    "/servarr-jackett-1",
+                    "2026-12-01T00:00:00Z",
+                    new DockerContainerStateDto("running", true, false, false, false, false, 123, 0, null, null, null, null),
+                    "img-j",
+                    0,
+                    "linux",
+                    new DockerContainerConfigDto("jackett", "lscr.io/linuxserver/jackett:latest", null, null, null, "/", null, false, null),
+                    new DockerHostConfigDto("bridge", null, null, null),
+                    new DockerNetworkSettingsDto(
+                        "172.22.0.5",
+                        new Dictionary<string, IReadOnlyList<DockerPortBindingDto>?>
+                        {
+                            ["9117/tcp"] = [new DockerPortBindingDto("127.0.0.1", "9117")],
+                            ["80/tcp"] = [new DockerPortBindingDto("0.0.0.0", "8080"), new DockerPortBindingDto("::", "8080")]
+                        },
+                        null),
+                    null)
+            }
+        };
+
+        FakeLanCoordinator lanCoord = new("192.168.1.2");
+        using var harness = CreateHarness(isElevated: true, docker, lanCoord);
+
+        await harness.Workbench.Tray.RefreshStateAsync();
+        await harness.Workbench.Containers.RefreshContainersAsync();
+        for (int i = 0; i < 40 && harness.Workbench.Containers.SelectedPortItems.Count < 2; i++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.Equal(2, harness.Workbench.Containers.SelectedPortItems.Count);
+        Assert.Contains(harness.Workbench.Containers.SelectedPortItems, r => r.LanAddress == "192.168.1.2:8080" && !r.IsLocalScope && r.ScopeLabel == "LAN");
+        Assert.Contains(harness.Workbench.Containers.SelectedPortItems, r => r.LanAddress == "127.0.0.1:9117" && r.IsLocalScope && r.ScopeLabel == "Local");
+
+        ContainerListItem? selected = harness.Workbench.Containers.SelectedContainer;
+        Assert.NotNull(selected);
+        Assert.Equal("servarr-jackett-1", selected.Name);
+        Assert.True(harness.Workbench.Containers.CanOpenMultipleInBrowser);
+        Assert.Collection(
+            selected.ResolvedBrowserTargets,
+            lanTarget =>
+            {
+                Assert.Equal(8080, lanTarget.Port);
+                Assert.Equal("http://192.168.1.2:8080", lanTarget.Url);
+                Assert.False(lanTarget.IsLocal);
+            },
+            localTarget =>
+            {
+                Assert.Equal(9117, localTarget.Port);
+                Assert.Equal("http://127.0.0.1:9117", localTarget.Url);
+                Assert.True(localTarget.IsLocal);
+                Assert.Equal("Open :9117 (Local)", localTarget.MenuLabel);
+            });
+
+        // Also verify single loopback-only container enables CanOpenInBrowser and opens 127.0.0.1
+        docker.CustomContainers =
+        [
+            new DockerContainerSummaryDto(
+                "c-jackett-only",
+                ["/servarr-jackett-only"],
+                "lscr.io/linuxserver/jackett:latest",
+                "img-j",
+                "/init",
+                0,
+                "running",
+                "Up 10m",
+                [new DockerPortDto("127.0.0.1", 9117, 9117, "tcp")],
+                null,
+                null)
+        ];
+        docker.CustomInspects["c-jackett-only"] = new DockerContainerInspectDto(
+            "c-jackett-only",
+            "/servarr-jackett-only",
+            "2026-12-01T00:00:00Z",
+            new DockerContainerStateDto("running", true, false, false, false, false, 123, 0, null, null, null, null),
+            "img-j",
+            0,
+            "linux",
+            new DockerContainerConfigDto("jackett", "lscr.io/linuxserver/jackett:latest", null, null, null, "/", null, false, null),
+            new DockerHostConfigDto("bridge", null, null, null),
+            new DockerNetworkSettingsDto(
+                "172.22.0.5",
+                new Dictionary<string, IReadOnlyList<DockerPortBindingDto>?>
+                {
+                    ["9117/tcp"] = [new DockerPortBindingDto("127.0.0.1", "9117")]
+                },
+                null),
+            null);
+
+        await harness.Workbench.Containers.RefreshContainersAsync();
+        for (int i = 0; i < 40 && harness.Workbench.Containers.SelectedPortItems.Count == 0; i++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.True(harness.Workbench.Containers.CanOpenInBrowser);
+        Assert.Equal("http://127.0.0.1:9117", harness.Workbench.Containers.SelectedContainer?.BrowserUrl);
+
+        ContainerPortRow portRow = Assert.Single(harness.Workbench.Containers.SelectedPortItems);
+        Assert.Equal("127.0.0.1:9117", portRow.LanAddress);
+        Assert.True(portRow.IsLocalScope);
+        Assert.Equal("Local", portRow.ScopeLabel);
+        Assert.True(portRow.HasBrowserUrl);
+        Assert.Equal("http://127.0.0.1:9117", portRow.BrowserUrl);
+
+        harness.Workbench.Containers.OpenSelectedInBrowser();
+        Assert.Equal("http://127.0.0.1:9117", harness.Launcher.LastUrl);
+    }
+
+    [Fact]
+    public async Task LanPortsViewModel_HidesReadOnlyElevationHint_WhenGanchoConnects()
+    {
+        FakeDockerApiClient docker = new();
+        FakeGanchoIpcClient gancho = new() { Available = false };
+        using var harness = CreateHarness(isElevated: false, docker, ganchoClient: gancho);
+
+        List<string?> changedProps = [];
+        harness.Workbench.LanPorts.PropertyChanged += (_, e) => changedProps.Add(e.PropertyName);
+
+        Assert.True(harness.Workbench.LanPorts.ShowReadOnlyElevationHint);
+
+        gancho.Available = true;
+        await harness.Workbench.Tray.RefreshStateAsync();
+
+        Assert.True(harness.Workbench.Tray.IsGanchoConnected);
+        Assert.False(harness.Workbench.LanPorts.ShowReadOnlyElevationHint);
+        Assert.Contains(nameof(LanPortsViewModel.ShowReadOnlyElevationHint), changedProps);
+    }
+
+    [Fact]
+    public async Task NonHttpTcpPorts_OmitBrowserUrlAcrossTrayContainersAndLanPorts_WhileKeepingCopy()
+    {
+        FakeDockerApiClient docker = new()
+        {
+            CustomContainers =
+            [
+                new DockerContainerSummaryDto(
+                    "c-tx",
+                    ["/servarr-transmission-1"],
+                    "lscr.io/linuxserver/transmission:latest",
+                    "img-tx",
+                    "/init",
+                    0,
+                    "running",
+                    "Up 15m",
+                    [
+                        new DockerPortDto("0.0.0.0", 9091, 9091, "tcp"),
+                        new DockerPortDto("0.0.0.0", 51413, 51413, "tcp"),
+                        new DockerPortDto("0.0.0.0", 51413, 51413, "udp")
+                    ],
+                    null,
+                    null)
+            ],
+            CustomInspects = new Dictionary<string, DockerContainerInspectDto>(StringComparer.Ordinal)
+            {
+                ["c-tx"] = new DockerContainerInspectDto(
+                    "c-tx",
+                    "/servarr-transmission-1",
+                    "2026-12-01T00:00:00Z",
+                    new DockerContainerStateDto("running", true, false, false, false, false, 456, 0, null, null, null, null),
+                    "img-tx",
+                    0,
+                    "linux",
+                    new DockerContainerConfigDto("transmission", "lscr.io/linuxserver/transmission:latest", null, null, null, "/", null, false, null),
+                    new DockerHostConfigDto("bridge", null, null, null),
+                    new DockerNetworkSettingsDto(
+                        "172.22.0.8",
+                        new Dictionary<string, IReadOnlyList<DockerPortBindingDto>?>
+                        {
+                            ["9091/tcp"] = [new DockerPortBindingDto("0.0.0.0", "9091")],
+                            ["51413/tcp"] = [new DockerPortBindingDto("0.0.0.0", "51413")],
+                            ["51413/udp"] = [new DockerPortBindingDto("0.0.0.0", "51413")]
+                        },
+                        null),
+                    null)
+            }
+        };
+
+        FakeLanCoordinator lanCoord = new("192.168.1.40");
+        using var harness = CreateHarness(isElevated: true, docker, lanCoord);
+
+        await harness.Workbench.Tray.RefreshStateAsync();
+        await harness.Workbench.Containers.RefreshContainersAsync();
+        for (int i = 0; i < 40 && harness.Workbench.Containers.SelectedPortItems.Count < 3; i++)
+        {
+            await Task.Delay(25);
+        }
+
+        // Tray flyout should only expose 9091 for browser opening, not 51413/tcp.
+        FlyoutServiceItem flyoutSvc = Assert.Single(harness.Workbench.Tray.Services);
+        Assert.True(flyoutSvc.HasSingleBrowserUrl);
+        Assert.False(flyoutSvc.HasMultipleBrowserUrls);
+        Assert.Equal("http://192.168.1.40:9091", flyoutSvc.BrowserUrl);
+
+        // Container detail ports should allow Open on 9091/tcp and omit Open on 51413/tcp and 51413/udp while preserving Copy.
+        ContainerPortRow row9091 = Assert.Single(harness.Workbench.Containers.SelectedPortItems, r => r.PublicPort == 9091);
+        Assert.True(row9091.HasBrowserUrl);
+        Assert.Equal("http://192.168.1.40:9091", row9091.BrowserUrl);
+
+        ContainerPortRow row51413Tcp = Assert.Single(harness.Workbench.Containers.SelectedPortItems, r => r.PublicPort == 51413 && r.Protocol == "TCP");
+        Assert.False(row51413Tcp.HasBrowserUrl);
+        Assert.Null(row51413Tcp.BrowserUrl);
+        harness.Workbench.Containers.CopyPortAddress(row51413Tcp);
+        Assert.Equal("192.168.1.40:51413", harness.CopiedText);
+
+        // LanPortsViewModel should likewise hide Open for 51413/tcp while keeping Copy.
+        lanCoord.Publish(new LanExposureSnapshot(
+            IsRunning: true,
+            IsEnabled: true,
+            ListenAddress: "192.168.1.40",
+            LastReconciledAt: DateTimeOffset.UtcNow,
+            Bindings:
+            [
+                new LanPortBindingState(new LanPortKey(9091, LanProtocol.Tcp), "c-tx", "servarr-transmission-1", 9091, "192.168.1.40", "172.22.0.8", "rule1", LanPortBindingStatus.Active),
+                new LanPortBindingState(new LanPortKey(51413, LanProtocol.Tcp), "c-tx", "servarr-transmission-1", 51413, "192.168.1.40", "172.22.0.8", "rule2", LanPortBindingStatus.Active),
+                new LanPortBindingState(new LanPortKey(51413, LanProtocol.Udp), "c-tx", "servarr-transmission-1", 51413, "192.168.1.40", "172.22.0.8", "rule3", LanPortBindingStatus.Active)
+            ]));
+
+        LanPortRowItem lan9091 = Assert.Single(harness.Workbench.LanPorts.Rows, r => r.PublicPort == 9091);
+        Assert.True(lan9091.HasBrowserUrl);
+        Assert.Equal("http://192.168.1.40:9091", lan9091.BrowserUrl);
+
+        LanPortRowItem lan51413Tcp = Assert.Single(harness.Workbench.LanPorts.Rows, r => r.PublicPort == 51413 && r.ProtocolText == "TCP");
+        Assert.False(lan51413Tcp.HasBrowserUrl);
+        Assert.Null(lan51413Tcp.BrowserUrl);
+        Assert.Equal("192.168.1.40:51413", lan51413Tcp.CopyAddress);
+    }
+
+    [Fact]
+    public async Task ContainersViewModel_InternalOnlyExposePorts_DisplayInternalBadgeWithoutOpenOrCopy()
+    {
+        FakeDockerApiClient docker = new()
+        {
+            CustomContainers =
+            [
+                new DockerContainerSummaryDto(
+                    "c-flare",
+                    ["/servarr-flaresolverr-1"],
+                    "ghcr.io/flaresolverr/flaresolverr:latest",
+                    "img-f",
+                    "/init",
+                    0,
+                    "running",
+                    "Up 5m (healthy)",
+                    [new DockerPortDto(null, 8191, null, "tcp")],
+                    null,
+                    null)
+            ],
+            CustomInspects = new Dictionary<string, DockerContainerInspectDto>(StringComparer.Ordinal)
+            {
+                ["c-flare"] = new DockerContainerInspectDto(
+                    "c-flare",
+                    "/servarr-flaresolverr-1",
+                    "2026-12-01T00:00:00Z",
+                    new DockerContainerStateDto("running", true, false, false, false, false, 789, 0, null, null, null, null),
+                    "img-f",
+                    0,
+                    "linux",
+                    new DockerContainerConfigDto("flaresolverr", "ghcr.io/flaresolverr/flaresolverr:latest", null, null, null, "/", null, false, null),
+                    new DockerHostConfigDto("bridge", null, null, null),
+                    new DockerNetworkSettingsDto(
+                        "172.22.0.9",
+                        new Dictionary<string, IReadOnlyList<DockerPortBindingDto>?>
+                        {
+                            ["8191/tcp"] = null
+                        },
+                        null),
+                    null)
+            }
+        };
+
+        using var harness = CreateHarness(isElevated: false, docker);
+
+        await harness.Workbench.Tray.RefreshStateAsync();
+        await harness.Workbench.Containers.RefreshContainersAsync();
+        for (int i = 0; i < 40 && harness.Workbench.Containers.SelectedPortItems.Count == 0; i++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.Empty(harness.Workbench.Tray.Services);
+        ContainerPortRow row = Assert.Single(harness.Workbench.Containers.SelectedPortItems);
+        Assert.Equal(8191, row.PrivatePort);
+        Assert.True(row.IsInternalOnly);
+        Assert.Equal("-", row.PublicPortText);
+        Assert.Equal("Internal", row.ScopeLabel);
+        Assert.False(row.HasBrowserUrl);
+        Assert.False(row.HasCopyAddress);
+    }
+
+    [Fact]
+    public async Task ContainersViewModel_ClearAndRestartSelected_ReattachesLogStreamWithSinceTimestamp()
+    {
+        FakeDockerApiClient docker = new();
+        using var harness = CreateHarness(isElevated: true, docker);
+
+        await harness.Workbench.Containers.RefreshContainersAsync();
+        for (int i = 0; i < 40 && docker.LogStreamCount == 0; i++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.Equal(1, docker.LogStreamCount);
+        Assert.Null(docker.LastLogOptions?.SinceUnixSeconds);
+
+        harness.Workbench.Containers.ClearVisibleLogs();
+        Assert.Equal(0, harness.Workbench.Containers.Logs.FilteredCount);
+
+        await harness.Workbench.Containers.RestartSelectedAsync();
+        for (int i = 0; i < 40 && (docker.LogStreamCount < 2 || harness.Workbench.Containers.Logs.FilteredCount == 0); i++)
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.True(docker.LogStreamCount >= 2);
+        Assert.True(docker.LastLogOptions?.SinceUnixSeconds.HasValue);
+        Assert.True(harness.Workbench.Containers.Logs.FilteredCount >= 2);
+    }
+
     private static TestHarness CreateHarness(
         bool isElevated,
         FakeDockerApiClient docker,
         FakeLanCoordinator? lanCoordinator = null,
-        string? configPathOverride = null)
+        string? configPathOverride = null,
+        IGanchoIpcClient? ganchoClient = null)
     {
         string configPath = configPathOverride ?? @"C:\fake\etc\config.json";
         string etcDir = Path.GetDirectoryName(configPath) ?? @"C:\fake\etc";
@@ -321,6 +670,7 @@ public sealed class WorkbenchTests
         FakeElevationService elevation = new(isElevated);
         FakeRelauncher relauncher = new();
         FakeDeElevatedLauncher launcher = new();
+        harness.Launcher = launcher;
         EslingaLogger logger = new([]);
         ConfigStore configStore = new();
 
@@ -335,7 +685,8 @@ public sealed class WorkbenchTests
             () => new FakeLifecycleService(),
             () => new FakeScheduledTaskService(),
             configStore: configStore,
-            clipboardCopy: txt => harness.CopiedText = txt);
+            clipboardCopy: txt => harness.CopiedText = txt,
+            ganchoClient: ganchoClient);
 
         if (lanCoordinator is not null)
         {
@@ -367,8 +718,28 @@ public sealed class WorkbenchTests
     private sealed class TestHarness : IDisposable
     {
         public WorkbenchViewModel Workbench { get; set; } = null!;
+        public FakeDeElevatedLauncher Launcher { get; set; } = null!;
         public string CopiedText { get; set; } = string.Empty;
         public void Dispose() => Workbench.Dispose();
+    }
+
+    private sealed class FakeGanchoIpcClient : IGanchoIpcClient
+    {
+        public string PipeName => "fake-wb-pipe";
+        public bool Available { get; set; }
+
+        public Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default) => Task.FromResult(Available);
+
+        public Task<GanchoResponse> SendAsync(GanchoRequest request, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        {
+            if (!Available)
+            {
+                throw new TimeoutException("Gancho pipe unavailable.");
+            }
+
+            GanchoStatusDto status = new(true, 4321, true, true, true, "192.168.1.40");
+            return Task.FromResult(new GanchoResponse(Ok: true, ExitCode: 0, Message: "OK", Status: status));
+        }
     }
 
     private sealed class FakeElevationService(bool isElevated) : IElevationService
@@ -386,7 +757,8 @@ public sealed class WorkbenchTests
 
     private sealed class FakeDeElevatedLauncher : IDeElevatedProcessLauncher
     {
-        public void LaunchUrl(string url) { }
+        public string? LastUrl { get; private set; }
+        public void LaunchUrl(string url) => LastUrl = url;
         public void OpenFolder(string folderPath) { }
         public void OpenTerminal(string? workingDirectory = null) { }
         public void LaunchProcess(DeElevatedLaunchRequest request) { }
@@ -427,9 +799,9 @@ public sealed class WorkbenchTests
             => Task.FromResult(new UninstallResult(true, "Uninstalled"));
     }
 
-    private sealed class FakeLanCoordinator : ILanExposureCoordinator
+    private sealed class FakeLanCoordinator(string listenAddress = "192.168.1.40") : ILanExposureCoordinator
     {
-        public LanExposureSnapshot CurrentSnapshot { get; private set; } = new(false, true, "192.168.1.40", null, []);
+        public LanExposureSnapshot CurrentSnapshot { get; private set; } = new(false, true, listenAddress, null, []);
         public event Action<LanExposureSnapshot>? SnapshotChanged;
         public int ReconcileCalls { get; private set; }
         public int ClearCalls { get; private set; }
@@ -463,6 +835,10 @@ public sealed class WorkbenchTests
         public List<string> ActionsExecuted { get; } = [];
         public bool ThrowOnList { get; set; }
         public bool MultiPortWeb { get; set; }
+        public IReadOnlyList<DockerContainerSummaryDto>? CustomContainers { get; set; }
+        public Dictionary<string, DockerContainerInspectDto>? CustomInspects { get; set; }
+        public DockerLogOptions? LastLogOptions { get; private set; }
+        public int LogStreamCount { get; private set; }
 
         public Task<bool> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<DockerVersionDto> GetVersionAsync(CancellationToken cancellationToken = default)
@@ -477,6 +853,11 @@ public sealed class WorkbenchTests
             if (ThrowOnList)
             {
                 throw new HttpRequestException("Connection refused");
+            }
+
+            if (CustomContainers is not null)
+            {
+                return Task.FromResult(CustomContainers);
             }
 
             IReadOnlyList<DockerPortDto> webPorts = MultiPortWeb
@@ -505,6 +886,11 @@ public sealed class WorkbenchTests
 
         public Task<DockerContainerInspectDto> InspectContainerAsync(string containerId, CancellationToken cancellationToken = default)
         {
+            if (CustomInspects is not null && CustomInspects.TryGetValue(containerId, out DockerContainerInspectDto? custom))
+            {
+                return Task.FromResult(custom);
+            }
+
             return Task.FromResult(new DockerContainerInspectDto(
                 containerId,
                 "/web",
@@ -549,6 +935,8 @@ public sealed class WorkbenchTests
             bool? isTty = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            LastLogOptions = options;
+            LogStreamCount++;
             yield return new DockerLogEntry(DockerLogStreamType.Stdout, "server listening on 8080", DateTimeOffset.UtcNow);
             yield return new DockerLogEntry(DockerLogStreamType.Stderr, "ready", DateTimeOffset.UtcNow);
             await Task.CompletedTask;

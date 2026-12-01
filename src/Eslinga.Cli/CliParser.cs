@@ -19,8 +19,6 @@ public sealed record CliOptions
     public bool SkipBackup { get; init; }
     public bool Force { get; init; }
     public bool All { get; init; }
-    public bool Watch { get; init; }
-    public bool Clear { get; init; }
     public bool Json { get; init; }
     public bool Tray { get; init; }
 }
@@ -45,7 +43,6 @@ public static class CliParser
         "restart",
         "enable",
         "disable",
-        "expose",
         "update",
         "uninstall",
         "status"
@@ -62,7 +59,6 @@ public static class CliParser
         ["disable"] = new(StringComparer.OrdinalIgnoreCase),
         ["stop"] = new(StringComparer.OrdinalIgnoreCase) { "force", "all" },
         ["restart"] = new(StringComparer.OrdinalIgnoreCase) { "force" },
-        ["expose"] = new(StringComparer.OrdinalIgnoreCase) { "watch", "clear" },
         ["status"] = new(StringComparer.OrdinalIgnoreCase) { "json" }
     };
 
@@ -84,8 +80,6 @@ public static class CliParser
         bool skipBackup = false;
         bool force = false;
         bool all = false;
-        bool watch = false;
-        bool clear = false;
         bool json = false;
         bool tray = false;
         List<(string CanonicalFlag, string RawFlag)> commandFlags = [];
@@ -167,14 +161,6 @@ public static class CliParser
                         all = true;
                         commandFlags.Add((canonical, token));
                         break;
-                    case "watch":
-                        watch = true;
-                        commandFlags.Add((canonical, token));
-                        break;
-                    case "clear":
-                        clear = true;
-                        commandFlags.Add((canonical, token));
-                        break;
                     case "json":
                         json = true;
                         commandFlags.Add((canonical, token));
@@ -238,8 +224,6 @@ public static class CliParser
             SkipBackup = skipBackup,
             Force = force,
             All = all,
-            Watch = watch,
-            Clear = clear,
             Json = json,
             Tray = tray
         };
@@ -269,7 +253,6 @@ public static class CliParser
           restart     Restart Docker Engine
           enable      Enable automatic startup task at Windows logon
           disable     Disable automatic startup task
-          expose      Reconcile or watch LAN port exposure
           update      Back up and update Alpine / Docker packages
           uninstall   Remove WSL distro, tasks and managed environment settings
           status      Show configuration, resolved paths and elevation status
@@ -287,7 +270,6 @@ public static class CliParser
           update:    --skip-backup (-SkipBackup)
           stop:      --force (-Force), --all (-All)
           restart:   --force (-Force)
-          expose:    --watch (-Watch), --clear (-Clear)
           status:    --json (-Json)
         """;
 
@@ -323,8 +305,6 @@ public static class CliParser
         "skipbackup" or "skip-backup" => "skip-backup",
         "force" => "force",
         "all" => "all",
-        "watch" => "watch",
-        "clear" => "clear",
         "json" => "json",
         "tray" => "tray",
         _ => rawName.ToLowerInvariant()

@@ -59,8 +59,10 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
     private readonly IEslingaLogger? _logger;
     private readonly TimeSpan? _eventReconnectInitialBackoff;
     private readonly TimeSpan? _eventReconnectMaxBackoff;
+    private readonly Func<CancellationToken, Task<IPAddress?>>? _udpTargetAddressResolver;
     private readonly SemaphoreSlim _reconcileLock = new(1, 1);
     private readonly Dictionary<LanPortKey, IPortForwarder> _activeForwarders = [];
+    private readonly Dictionary<LanPortKey, IPortForwarder> _activeLoopbackUdpForwarders = [];
     private readonly Lock _stateGate = new();
 
     private CancellationTokenSource? _runCts;
@@ -79,7 +81,8 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
         IPortForwarderFactory? forwarderFactory = null,
         IEslingaLogger? logger = null,
         TimeSpan? eventReconnectInitialBackoff = null,
-        TimeSpan? eventReconnectMaxBackoff = null)
+        TimeSpan? eventReconnectMaxBackoff = null,
+        Func<CancellationToken, Task<IPAddress?>>? udpTargetAddressResolver = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _dockerClient = dockerClient ?? throw new ArgumentNullException(nameof(dockerClient));
@@ -90,6 +93,7 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
         _logger = logger;
         _eventReconnectInitialBackoff = eventReconnectInitialBackoff;
         _eventReconnectMaxBackoff = eventReconnectMaxBackoff;
+        _udpTargetAddressResolver = udpTargetAddressResolver;
         _snapshot = new LanExposureSnapshot(
             IsRunning: false,
             IsEnabled: config.Enabled,
@@ -390,6 +394,8 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
         IReadOnlyList<DesiredLanPort> desiredPorts = PublishedPortCalculator.ComputeEligiblePorts(containers);
         HashSet<LanPortKey> desiredKeys = [.. desiredPorts.Select(static p => p.Key)];
 
+        IPAddress? resolvedUdpTarget = await ResolveUdpTargetAsync(desiredPorts, cancellationToken).ConfigureAwait(false);
+
         List<LanPortKey> staleForwarderKeys = [.. _activeForwarders.Keys.Where(k => !desiredKeys.Contains(k))];
         foreach (LanPortKey staleKey in staleForwarderKeys)
         {
@@ -398,6 +404,16 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
                 await StopAndDisposeForwarderAsync(staleForwarder).ConfigureAwait(false);
                 await SafeRemoveRuleAsync(staleKey, cancellationToken).ConfigureAwait(false);
                 _logger?.Info(LogChannel.Expose, "proxy", $"Stopped LAN forwarder for {staleKey} (no longer published).");
+            }
+        }
+
+        List<LanPortKey> staleLoopbackUdpKeys = [.. _activeLoopbackUdpForwarders.Keys
+            .Where(k => !desiredKeys.Contains(k) || resolvedUdpTarget is null || IPAddress.IsLoopback(resolvedUdpTarget))];
+        foreach (LanPortKey staleKey in staleLoopbackUdpKeys)
+        {
+            if (_activeLoopbackUdpForwarders.Remove(staleKey, out IPortForwarder? staleLoopback))
+            {
+                await StopAndDisposeForwarderAsync(staleLoopback).ConfigureAwait(false);
             }
         }
 
@@ -427,9 +443,18 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
         List<LanPortBindingState> bindings = new(desiredPorts.Count);
         foreach (DesiredLanPort desired in desiredPorts)
         {
-            LanPortBindingState bindingState = await ReconcileSinglePortAsync(desired, listenAddress, cancellationToken)
+            LanPortBindingState bindingState = await ReconcileSinglePortAsync(desired, listenAddress, resolvedUdpTarget, cancellationToken)
                 .ConfigureAwait(false);
             bindings.Add(bindingState);
+
+            if (desired.Key.Protocol == LanProtocol.Udp &&
+                bindingState.Status == LanPortBindingStatus.Active &&
+                resolvedUdpTarget is not null &&
+                !IPAddress.IsLoopback(resolvedUdpTarget))
+            {
+                await EnsureLoopbackUdpForwarderAsync(desired.Key, resolvedUdpTarget, desired.ContainerName)
+                    .ConfigureAwait(false);
+            }
         }
 
         LanExposureSnapshot snapshot = new(
@@ -443,19 +468,95 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
         return snapshot;
     }
 
+    private async Task<IPAddress?> ResolveUdpTargetAsync(
+        IReadOnlyList<DesiredLanPort> desiredPorts,
+        CancellationToken cancellationToken)
+    {
+        if (_udpTargetAddressResolver is null || !desiredPorts.Any(static p => p.Key.Protocol == LanProtocol.Udp))
+        {
+            return null;
+        }
+
+        try
+        {
+            IPAddress? resolved = await _udpTargetAddressResolver(cancellationToken).ConfigureAwait(false);
+            if (resolved is { AddressFamily: AddressFamily.InterNetwork } && !IPAddress.IsLoopback(resolved))
+            {
+                return resolved;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warning(LogChannel.Expose, "proxy", $"Could not resolve WSL2 IPv4 target for UDP forwarding: {ex.Message}");
+        }
+
+        return null;
+    }
+
+    private async Task EnsureLoopbackUdpForwarderAsync(
+        LanPortKey key,
+        IPAddress targetAddress,
+        string containerName)
+    {
+        if (_activeLoopbackUdpForwarders.TryGetValue(key, out IPortForwarder? existing))
+        {
+            if (existing.IsRunning && Equals(existing.TargetAddress, targetAddress))
+            {
+                return;
+            }
+
+            _activeLoopbackUdpForwarders.Remove(key);
+            await StopAndDisposeForwarderAsync(existing).ConfigureAwait(false);
+        }
+
+        IPortForwarder loopbackForwarder = _forwarderFactory.Create(
+            IPAddress.Loopback,
+            key.Port,
+            LanProtocol.Udp,
+            targetAddress,
+            key.Port);
+
+        try
+        {
+            loopbackForwarder.Start();
+            _activeLoopbackUdpForwarders[key] = loopbackForwarder;
+            _logger?.Debug(LogChannel.Expose, "proxy", $"Local UDP relay 127.0.0.1:{key.Port} -> {targetAddress}:{key.Port} ({containerName}).");
+        }
+        catch (SocketException ex)
+        {
+            await StopAndDisposeForwarderAsync(loopbackForwarder).ConfigureAwait(false);
+            _logger?.Debug(LogChannel.Expose, "proxy", $"Skipped local UDP relay 127.0.0.1:{key.Port} ({ex.SocketErrorCode}).");
+        }
+        catch (Exception ex)
+        {
+            await StopAndDisposeForwarderAsync(loopbackForwarder).ConfigureAwait(false);
+            _logger?.Debug(LogChannel.Expose, "proxy", $"Skipped local UDP relay 127.0.0.1:{key.Port}: {ex.Message}");
+        }
+    }
+
     private async Task<LanPortBindingState> ReconcileSinglePortAsync(
         DesiredLanPort desired,
         IPAddress listenAddress,
+        IPAddress? resolvedUdpTarget,
         CancellationToken cancellationToken)
     {
         LanPortKey key = desired.Key;
         string ruleName = _firewallManager.FormatRuleName(_config.RuleNamePrefix, key);
         string listenText = listenAddress.ToString();
-        string targetText = IPAddress.Loopback.ToString();
+        IPAddress targetAddress = key.Protocol == LanProtocol.Udp && resolvedUdpTarget is not null
+            ? resolvedUdpTarget
+            : IPAddress.Loopback;
+        string targetText = targetAddress.ToString();
 
         if (_activeForwarders.TryGetValue(key, out IPortForwarder? existing))
         {
-            if (existing.IsRunning && Equals(existing.ListenAddress, listenAddress))
+            if (existing.IsRunning &&
+                Equals(existing.ListenAddress, listenAddress) &&
+                Equals(existing.TargetAddress, targetAddress))
             {
                 try
                 {
@@ -498,14 +599,14 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
 
             _activeForwarders.Remove(key);
             await StopAndDisposeForwarderAsync(existing).ConfigureAwait(false);
-            _logger?.Info(LogChannel.Expose, "proxy", $"Re-binding {key} from {existing.ListenAddress} to {listenText}.");
+            _logger?.Info(LogChannel.Expose, "proxy", $"Re-binding {key} ({existing.ListenAddress} -> {existing.TargetAddress}) to ({listenText} -> {targetText}).");
         }
 
         IPortForwarder forwarder = _forwarderFactory.Create(
             listenAddress,
             key.Port,
             key.Protocol,
-            IPAddress.Loopback,
+            targetAddress,
             key.Port);
 
         try
@@ -577,7 +678,7 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
         }
 
         _activeForwarders[key] = forwarder;
-        _logger?.Info(LogChannel.Expose, "proxy", $"Forwarding {listenText}:{key} -> 127.0.0.1:{key.Port} ({desired.ContainerName}).");
+        _logger?.Info(LogChannel.Expose, "proxy", $"Forwarding {listenText}:{key} -> {targetText}:{key.Port} ({desired.ContainerName}).");
 
         return new LanPortBindingState(
             Key: key,
@@ -733,13 +834,14 @@ public sealed class LanExposureCoordinator : ILanExposureCoordinator
 
     private async Task StopAllForwardersAsync()
     {
-        if (_activeForwarders.Count == 0)
+        if (_activeForwarders.Count == 0 && _activeLoopbackUdpForwarders.Count == 0)
         {
             return;
         }
 
-        List<IPortForwarder> forwarders = [.. _activeForwarders.Values];
+        List<IPortForwarder> forwarders = [.. _activeForwarders.Values, .. _activeLoopbackUdpForwarders.Values];
         _activeForwarders.Clear();
+        _activeLoopbackUdpForwarders.Clear();
         await Task.WhenAll(forwarders.Select(StopAndDisposeForwarderAsync)).ConfigureAwait(false);
     }
 

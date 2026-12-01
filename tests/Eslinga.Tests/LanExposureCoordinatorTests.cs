@@ -279,6 +279,83 @@ public sealed class LanExposureCoordinatorTests
         Assert.DoesNotContain(runner.Invocations, i => i.JoinedArguments.Contains("listenport=9999", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task StartAsync_WithUdpTargetResolver_ForwardsUdpToWslIpAndOpensLoopbackUdpRelay()
+    {
+        FakeDockerClient docker = new();
+        docker.SetContainers(
+        [
+            Container("c-udp", "udp-listener", "running",
+                new DockerPortDto("0.0.0.0", 4444, 4444, "tcp"),
+                new DockerPortDto("0.0.0.0", 4444, 4444, "udp"))
+        ]);
+
+        InMemoryFirewallManager firewall = new();
+        FakeNetworkMonitor network = new(IPAddress.Parse("192.168.1.50"));
+        RecordingLegacyCleanup cleanup = new();
+        FakeForwarderFactory forwarderFactory = new();
+        IPAddress currentWslIp = IPAddress.Parse("172.25.94.81");
+        LanExposureConfig config = new() { Enabled = true, RuleNamePrefix = "bwd LAN", FirewallProfile = "Private" };
+
+        await using LanExposureCoordinator coordinator = new(
+            config,
+            docker,
+            firewall,
+            network,
+            cleanup,
+            forwarderFactory,
+            udpTargetAddressResolver: _ => Task.FromResult<IPAddress?>(currentWslIp));
+
+        await coordinator.StartAsync();
+
+        LanExposureSnapshot initial = coordinator.CurrentSnapshot;
+        Assert.Equal(2, initial.Bindings.Count);
+        LanPortBindingState tcpBinding = Assert.Single(initial.Bindings, b => b.Key.Protocol == LanProtocol.Tcp);
+        LanPortBindingState udpBinding = Assert.Single(initial.Bindings, b => b.Key.Protocol == LanProtocol.Udp);
+        Assert.Equal("127.0.0.1", tcpBinding.TargetAddress);
+        Assert.Equal("172.25.94.81", udpBinding.TargetAddress);
+
+        Assert.Contains(forwarderFactory.Created, f =>
+            f.Protocol == LanProtocol.Tcp &&
+            Equals(f.ListenAddress, IPAddress.Parse("192.168.1.50")) &&
+            Equals(f.TargetAddress, IPAddress.Loopback) &&
+            f.IsRunning);
+
+        Assert.Contains(forwarderFactory.Created, f =>
+            f.Protocol == LanProtocol.Udp &&
+            Equals(f.ListenAddress, IPAddress.Parse("192.168.1.50")) &&
+            Equals(f.TargetAddress, IPAddress.Parse("172.25.94.81")) &&
+            f.IsRunning);
+
+        Assert.Contains(forwarderFactory.Created, f =>
+            f.Protocol == LanProtocol.Udp &&
+            Equals(f.ListenAddress, IPAddress.Loopback) &&
+            Equals(f.TargetAddress, IPAddress.Parse("172.25.94.81")) &&
+            f.IsRunning);
+
+        Assert.Equal(2, firewall.ActiveRules.Count);
+
+        // Simulate WSL2 restart assigning a new IPv4 address on eth0
+        currentWslIp = IPAddress.Parse("172.26.10.5");
+        LanExposureSnapshot rebound = await coordinator.ReconcileOnceAsync();
+
+        LanPortBindingState reboundUdp = Assert.Single(rebound.Bindings, b => b.Key.Protocol == LanProtocol.Udp);
+        Assert.Equal("172.26.10.5", reboundUdp.TargetAddress);
+        Assert.Contains(forwarderFactory.Created, f =>
+            f.Protocol == LanProtocol.Udp &&
+            Equals(f.ListenAddress, IPAddress.Parse("192.168.1.50")) &&
+            Equals(f.TargetAddress, IPAddress.Parse("172.26.10.5")) &&
+            f.IsRunning);
+        Assert.Contains(forwarderFactory.Created, f =>
+            f.Protocol == LanProtocol.Udp &&
+            Equals(f.ListenAddress, IPAddress.Loopback) &&
+            Equals(f.TargetAddress, IPAddress.Parse("172.26.10.5")) &&
+            f.IsRunning);
+
+        await coordinator.StopAsync();
+        Assert.All(forwarderFactory.Created, f => Assert.False(f.IsRunning));
+    }
+
     private static DockerContainerSummaryDto Container(string id, string name, string state, params DockerPortDto[] ports)
         => new(
             Id: id,

@@ -12,15 +12,21 @@
             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
             Background="{DynamicResource SystemControlBackgroundAltMediumLowBrush}">
       <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Text="{Binding L.LanListenAddressLabel}" FontSize="12" Opacity="0.7" />
-            <TextBlock Text="{Binding ListenAddressText}" FontSize="12" FontWeight="SemiBold" />
+        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="{Binding L.LanListenAddressLabel}" FontSize="12" Opacity="0.7" />
+              <TextBlock Text="{Binding ListenAddressText}" FontSize="12" FontWeight="SemiBold" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="{Binding L.LanLastReconciledLabel}" FontSize="12" Opacity="0.7" />
+              <TextBlock Text="{Binding LastReconciledText}" FontSize="12" FontWeight="SemiBold" />
+            </StackPanel>
           </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Text="{Binding L.LanLastReconciledLabel}" FontSize="12" Opacity="0.7" />
-            <TextBlock Text="{Binding LastReconciledText}" FontSize="12" FontWeight="SemiBold" />
-          </StackPanel>
+          <TextBlock Text="{Binding L.LanScopePolicyHint}"
+                     FontSize="11"
+                     Opacity="0.65"
+                     TextWrapping="Wrap" />
         </StackPanel>
 
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">

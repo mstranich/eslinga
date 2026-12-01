@@ -8,6 +8,7 @@ using Eslinga.Gui.Localization;
 using Eslinga.Core.Configuration;
 using Eslinga.Core.Docker;
 using Eslinga.Core.Logging;
+using Eslinga.Core.Networking;
 using Eslinga.Core.Security;
 
 namespace Eslinga.Gui.UI.Workbench;
@@ -53,7 +54,27 @@ public sealed record ContainerPortRow(
     bool HasBrowserUrl,
     string? BrowserUrl,
     string OpenLabel,
-    string CopyLabel);
+    string CopyLabel,
+    bool IsLocalScope = false,
+    string ScopeLabel = "LAN",
+    bool IsInternalOnly = false)
+{
+    private static readonly IBrush LanScopeBrush = new SolidColorBrush(Color.Parse("#0284C7"));
+    private static readonly IBrush LocalScopeBrush = new SolidColorBrush(Color.Parse("#64748B"));
+    private static readonly IBrush InternalScopeBrush = new SolidColorBrush(Color.Parse("#94A3B8"));
+
+    public string PublicPortText => IsInternalOnly || PublicPort <= 0
+        ? "-"
+        : PublicPort.ToString(CultureInfo.InvariantCulture);
+
+    public bool HasCopyAddress => !IsInternalOnly && !string.IsNullOrWhiteSpace(LanAddress);
+
+    public IBrush ScopeBadgeBrush => IsInternalOnly
+        ? InternalScopeBrush
+        : IsLocalScope
+            ? LocalScopeBrush
+            : LanScopeBrush;
+}
 
 /// <summary>
 /// Master-detail ViewModel for the Containers workbench tab (list, inspect, live logs, stats, lifecycle).
@@ -69,10 +90,14 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
 
     private readonly List<DockerContainerSummaryDto> _allContainers = [];
     private readonly IDisposable _stateSubscription;
+    private readonly Lock _detailSyncGate = new();
     private IReadOnlyList<DockerContainerSummaryDto>? _lastAppliedContainers;
     private string? _lastAppliedLanAddress;
     private CancellationTokenSource? _selectionStreamCts;
     private ContainerListItem? _selectedContainer;
+    private DockerContainerInspectDto? _selectedInspect;
+    private string? _streamedContainerId;
+    private long? _logsClearedSinceUnixSeconds;
     private string _searchText = string.Empty;
     private int _selectedSubTabIndex;
     private bool _autoScrollLogs = true;
@@ -329,13 +354,13 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public Task StartSelectedAsync(CancellationToken cancellationToken = default)
-        => ExecuteContainerActionAsync(static (c, id, ct) => c.StartContainerAsync(id, ct), cancellationToken);
+        => ExecuteContainerActionAsync(static (c, id, ct) => c.StartContainerAsync(id, ct), cancellationToken, reattachStreams: true);
 
     public Task StopSelectedAsync(CancellationToken cancellationToken = default)
         => ExecuteContainerActionAsync(static (c, id, ct) => c.StopContainerAsync(id, cancellationToken: ct), cancellationToken);
 
     public Task RestartSelectedAsync(CancellationToken cancellationToken = default)
-        => ExecuteContainerActionAsync(static (c, id, ct) => c.RestartContainerAsync(id, cancellationToken: ct), cancellationToken);
+        => ExecuteContainerActionAsync(static (c, id, ct) => c.RestartContainerAsync(id, cancellationToken: ct), cancellationToken, reattachStreams: true);
 
     public Task TogglePauseSelectedAsync(CancellationToken cancellationToken = default)
     {
@@ -415,7 +440,11 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         StatusMessage = L.StatusCopied($"{Logs.FilteredCount} lines");
     }
 
-    public void ClearVisibleLogs() => Logs.Clear();
+    public void ClearVisibleLogs()
+    {
+        _logsClearedSinceUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        Logs.Clear();
+    }
 
     public void Dispose()
     {
@@ -458,8 +487,9 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
                 return;
             }
 
-            if (ReferenceEquals(_lastAppliedContainers, snapshot.Containers) &&
-                string.Equals(_lastAppliedLanAddress, snapshot.LanAddress, StringComparison.Ordinal))
+            bool containersSame = ReferenceEquals(_lastAppliedContainers, snapshot.Containers);
+            bool lanSame = string.Equals(_lastAppliedLanAddress, snapshot.LanAddress, StringComparison.Ordinal);
+            if (containersSame && lanSame)
             {
                 return;
             }
@@ -470,12 +500,24 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
             _allContainers.AddRange(snapshot.Containers);
             StatusMessage = null;
             ApplyListFilter();
+
+            if (!lanSame && _selectedInspect is not null)
+            {
+                lock (_detailSyncGate)
+                {
+                    if (_selectedInspect is not null)
+                    {
+                        PopulateInspectDetails(_selectedInspect);
+                    }
+                }
+            }
         });
     }
 
     private async Task ExecuteContainerActionAsync(
         Func<IDockerApiClient, string, CancellationToken, Task> action,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool reattachStreams = false)
     {
         ContainerListItem? target = _selectedContainer;
         if (target is null || _disposed)
@@ -494,6 +536,16 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
             using IDockerApiClient client = _dockerClientFactory(_getConfig());
             await action(client, target.Id, cancellationToken).ConfigureAwait(false);
             await _trayVm.RefreshStateAsync(cancellationToken).ConfigureAwait(false);
+            if (reattachStreams)
+            {
+                _uiPost(() =>
+                {
+                    if (!_disposed && string.Equals(_selectedContainer?.Id, target.Id, StringComparison.Ordinal))
+                    {
+                        StartSelectedContainerStreams(_selectedContainer);
+                    }
+                });
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -512,8 +564,9 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
     private void ApplyListFilter()
     {
         string? previousSelectedId = _selectedContainer?.Id;
+        bool previousWasRunning = _selectedContainer?.IsRunning == true;
         string filter = _searchText.Trim();
-        string hostIp = _trayVm.LanAddress ?? "127.0.0.1";
+        string? lanAddress = _trayVm.LanAddress;
 
         List<ContainerListItem> running = [];
         List<ContainerListItem> stopped = [];
@@ -529,23 +582,61 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
                 continue;
             }
 
-            List<DockerPortDto> lanPorts = (dto.Ports ?? [])
-                .Where(static p => p.PublicPort is > 0 && (string.IsNullOrWhiteSpace(p.Ip) || p.Ip is "0.0.0.0" or "::"))
-                .DistinctBy(static p => (p.PublicPort, p.Type))
-                .OrderBy(static p => p.PublicPort)
-                .ToList();
+            List<(DockerPortDto Port, string Protocol, ResolvedPortEndpoint Endpoint)> publishedPorts = [];
+            HashSet<(int PublicPort, string Protocol, PortBindScope Scope, string HostPort)> seenPublished = [];
 
-            string portsSummary = string.Join(" · ", lanPorts.Select(static p => $"{p.PublicPort}/{(string.IsNullOrWhiteSpace(p.Type) ? "tcp" : p.Type.ToLowerInvariant())}"));
-            List<BrowserPortTarget> browserTargets = dto.IsRunning
-                ? lanPorts
-                    .Where(static p => !string.Equals(p.Type, "udp", StringComparison.OrdinalIgnoreCase))
-                    .Select(p =>
+            foreach (DockerPortDto p in (dto.Ports ?? []).OrderBy(static p => p.PublicPort ?? 0))
+            {
+                if (p.PublicPort is not (>= 1 and <= 65535))
+                {
+                    continue;
+                }
+
+                string proto = string.IsNullOrWhiteSpace(p.Type) ? "tcp" : p.Type.Trim().ToLowerInvariant();
+                ResolvedPortEndpoint endpoint = PortEndpointClassifier.ResolveEndpoint(p.Ip, p.PublicPort.Value, lanAddress);
+                if (seenPublished.Add((p.PublicPort.Value, proto, endpoint.Scope, endpoint.HostPort)))
+                {
+                    publishedPorts.Add((p, proto, endpoint));
+                }
+            }
+
+            publishedPorts.Sort(static (a, b) =>
+            {
+                int cmp = a.Port.PublicPort!.Value.CompareTo(b.Port.PublicPort!.Value);
+                if (cmp != 0) return cmp;
+                cmp = string.Compare(a.Protocol, b.Protocol, StringComparison.Ordinal);
+                return cmp != 0 ? cmp : a.Endpoint.Scope.CompareTo(b.Endpoint.Scope);
+            });
+
+            string portsSummary = string.Join(" · ", publishedPorts
+                .DistinctBy(static x => (x.Port.PublicPort, x.Protocol))
+                .Select(static x => $"{x.Port.PublicPort}/{x.Protocol}"));
+
+            List<BrowserPortTarget> browserTargets = [];
+            if (dto.IsRunning)
+            {
+                HashSet<string> seenTargetUrls = new(StringComparer.OrdinalIgnoreCase);
+                foreach ((DockerPortDto portDto, string proto, ResolvedPortEndpoint endpoint) in publishedPorts)
+                {
+                    int publicPort = portDto.PublicPort!.Value;
+                    if (!PortEndpointClassifier.IsHttpBrowserCandidate(portDto.PrivatePort, publicPort, proto))
                     {
-                        int port = p.PublicPort!.Value;
-                        return new BrowserPortTarget(port, $"http://{hostIp}:{port}", L.FormatOpenPortItem(port));
-                    })
-                    .ToList()
-                : [];
+                        continue;
+                    }
+
+                    string url = $"http://{endpoint.HostPort}";
+                    if (seenTargetUrls.Add(url))
+                    {
+                        bool isLocal = endpoint.Scope == PortBindScope.Local;
+                        browserTargets.Add(new BrowserPortTarget(
+                            publicPort,
+                            url,
+                            L.FormatOpenScopedPortItem(publicPort, isLocal),
+                            IsLocal: isLocal));
+                    }
+                }
+            }
+
             string? browserUrl = browserTargets.Count > 0 ? browserTargets[0].Url : null;
 
             bool isPaused = string.Equals(dto.State, "paused", StringComparison.OrdinalIgnoreCase);
@@ -592,9 +683,14 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
 
         if (preserved is not null && preserved.Id == _selectedContainer?.Id)
         {
+            bool runningChanged = preserved.IsRunning != previousWasRunning;
             _selectedContainer = preserved;
             OnPropertyChanged(nameof(SelectedContainer));
             NotifySelectionDependentProperties();
+            if (runningChanged)
+            {
+                StartSelectedContainerStreams(preserved);
+            }
         }
         else if (!Equals(_selectedContainer, preserved))
         {
@@ -606,19 +702,29 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
     {
         CancelActiveSelectionStreams();
 
+        if (!string.Equals(_streamedContainerId, item?.Id, StringComparison.Ordinal))
+        {
+            _streamedContainerId = item?.Id;
+            _logsClearedSinceUnixSeconds = null;
+        }
+
         _uiPost(() =>
         {
-            Logs.Clear();
-            EnvItems.Clear();
-            ConfigItems.Clear();
-            LabelItems.Clear();
-            SelectedPortItems.Clear();
-            HasStatsSample = false;
-            StatsCpuText = "0.0%";
-            StatsMemoryText = "0 MB / 0 MB (0.0%)";
-            StatsNetworkRxText = "0 B";
-            StatsNetworkTxText = "0 B";
-            NotifyDetailCollectionFlags();
+            lock (_detailSyncGate)
+            {
+                _selectedInspect = null;
+                Logs.Clear();
+                EnvItems.Clear();
+                ConfigItems.Clear();
+                LabelItems.Clear();
+                SelectedPortItems.Clear();
+                HasStatsSample = false;
+                StatsCpuText = "0.0%";
+                StatsMemoryText = "0 MB / 0 MB (0.0%)";
+                StatsNetworkRxText = "0 B";
+                StatsNetworkTxText = "0 B";
+                NotifyDetailCollectionFlags();
+            }
         });
 
         if (item is null || _disposed)
@@ -631,6 +737,7 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         CancellationToken ct = cts.Token;
         string containerId = item.Id;
         bool isRunning = item.IsRunning;
+        long? sinceUnixSeconds = _logsClearedSinceUnixSeconds;
 
         _ = Task.Run(async () =>
         {
@@ -645,9 +752,14 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
 
                 _uiPost(() =>
                 {
-                    if (!ct.IsCancellationRequested)
+                    lock (_detailSyncGate)
                     {
-                        PopulateInspectDetails(inspect);
+                        if (!ct.IsCancellationRequested &&
+                            string.Equals(_selectedContainer?.Id, containerId, StringComparison.Ordinal))
+                        {
+                            _selectedInspect = inspect;
+                            PopulateInspectDetails(inspect);
+                        }
                     }
                 });
             }
@@ -660,18 +772,18 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
                 _logger.Debug(LogChannel.App, "containers", $"Container inspect failed: {ex.Message}");
             }
 
-            Task logsTask = StreamLogsLoopAsync(containerId, isRunning, isTty, ct);
+            Task logsTask = StreamLogsLoopAsync(containerId, isRunning, isTty, sinceUnixSeconds, ct);
             Task statsTask = isRunning ? StreamStatsLoopAsync(containerId, ct) : Task.CompletedTask;
             await Task.WhenAll(logsTask, statsTask).ConfigureAwait(false);
         }, ct);
     }
 
-    private async Task StreamLogsLoopAsync(string containerId, bool follow, bool? isTty, CancellationToken ct)
+    private async Task StreamLogsLoopAsync(string containerId, bool follow, bool? isTty, long? sinceUnixSeconds, CancellationToken ct)
     {
         try
         {
             using IDockerApiClient client = _dockerClientFactory(_getConfig());
-            DockerLogOptions options = new(Follow: follow, Stdout: true, Stderr: true, Timestamps: true, Tail: 500);
+            DockerLogOptions options = new(Follow: follow, Stdout: true, Stderr: true, Timestamps: true, Tail: 500, SinceUnixSeconds: sinceUnixSeconds);
 
             Channel<DockerLogEntry> channel = Channel.CreateUnbounded<DockerLogEntry>(new UnboundedChannelOptions
             {
@@ -833,16 +945,26 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         }
 
         SelectedPortItems.Clear();
-        string hostIp = _trayVm.LanAddress ?? "127.0.0.1";
-        if (inspect.NetworkSettings?.Ports is { } portMap)
+        bool isRunning = inspect.State?.Running ?? (_selectedContainer?.IsRunning ?? true);
+        IEnumerable<KeyValuePair<string, IReadOnlyList<DockerPortBindingDto>?>>? portSource = null;
+        if (inspect.NetworkSettings?.Ports is { Count: > 0 } runtimePorts &&
+            (runtimePorts.Values.Any(static v => v is { Count: > 0 }) ||
+             inspect.HostConfig?.PortBindings is not { Count: > 0 }))
         {
-            foreach (KeyValuePair<string, IReadOnlyList<DockerPortBindingDto>?> kvp in portMap.OrderBy(static k => k.Key, StringComparer.Ordinal))
-            {
-                if (kvp.Value is null || kvp.Value.Count == 0)
-                {
-                    continue;
-                }
+            portSource = runtimePorts;
+        }
+        else if (inspect.HostConfig?.PortBindings is { Count: > 0 } configuredPorts)
+        {
+            portSource = configuredPorts.Select(static kvp =>
+                new KeyValuePair<string, IReadOnlyList<DockerPortBindingDto>?>(kvp.Key, kvp.Value));
+        }
 
+        if (portSource is not null)
+        {
+            HashSet<(int PrivatePort, int PublicPort, string Protocol, PortBindScope Scope, string HostPort)> seenBindings = [];
+            HashSet<(int PrivatePort, string Protocol)> seenInternal = [];
+            foreach (KeyValuePair<string, IReadOnlyList<DockerPortBindingDto>?> kvp in portSource.OrderBy(static k => k.Key, StringComparer.Ordinal))
+            {
                 string[] parts = kvp.Key.Split('/');
                 if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int privPort))
                 {
@@ -850,24 +972,57 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
                 }
 
                 string proto = parts.Length > 1 ? parts[1].ToLowerInvariant() : "tcp";
+                string protoUpper = proto.ToUpperInvariant();
+
+                if (kvp.Value is null || kvp.Value.Count == 0)
+                {
+                    if (seenInternal.Add((privPort, protoUpper)))
+                    {
+                        SelectedPortItems.Add(new ContainerPortRow(
+                            privPort,
+                            0,
+                            protoUpper,
+                            L.PortInternalOnlyHint,
+                            HasBrowserUrl: false,
+                            BrowserUrl: null,
+                            L.OpenButton,
+                            L.CopyButton,
+                            IsLocalScope: false,
+                            ScopeLabel: L.PortScopeInternal,
+                            IsInternalOnly: true));
+                    }
+
+                    continue;
+                }
+
                 foreach (DockerPortBindingDto binding in kvp.Value)
                 {
-                    if (!int.TryParse(binding.HostPort, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pubPort))
+                    if (!int.TryParse(binding.HostPort, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pubPort) ||
+                        pubPort is < 1 or > 65535)
                     {
                         continue;
                     }
 
-                    string address = $"{hostIp}:{pubPort}";
-                    bool hasHttp = !string.Equals(proto, "udp", StringComparison.OrdinalIgnoreCase);
+                    ResolvedPortEndpoint endpoint = PortEndpointClassifier.ResolveEndpoint(binding.HostIp, pubPort, _trayVm.LanAddress);
+                    if (!seenBindings.Add((privPort, pubPort, protoUpper, endpoint.Scope, endpoint.HostPort)))
+                    {
+                        continue;
+                    }
+
+                    bool isLocal = endpoint.Scope == PortBindScope.Local;
+                    string scopeLabel = isLocal ? L.PortScopeLocal : L.PortScopeLan;
+                    bool hasHttp = isRunning && PortEndpointClassifier.IsHttpBrowserCandidate(privPort, pubPort, proto);
                     SelectedPortItems.Add(new ContainerPortRow(
                         privPort,
                         pubPort,
-                        proto.ToUpperInvariant(),
-                        address,
+                        protoUpper,
+                        endpoint.HostPort,
                         hasHttp,
-                        hasHttp ? $"http://{address}" : null,
+                        hasHttp ? $"http://{endpoint.HostPort}" : null,
                         L.OpenButton,
-                        L.CopyButton));
+                        L.CopyButton,
+                        isLocal,
+                        scopeLabel));
                 }
             }
         }
@@ -903,12 +1058,30 @@ public sealed class ContainersViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(L));
         OnPropertyChanged(nameof(PauseOrResumeLabel));
 
+        if (_allContainers.Count > 0)
+        {
+            ApplyListFilter();
+        }
+
         for (int i = 0; i < SelectedPortItems.Count; i++)
         {
             ContainerPortRow item = SelectedPortItems[i];
-            if (item.OpenLabel != L.OpenButton || item.CopyLabel != L.CopyButton)
+            string scopeLabel = item.IsInternalOnly
+                ? L.PortScopeInternal
+                : item.IsLocalScope ? L.PortScopeLocal : L.PortScopeLan;
+            string lanAddress = item.IsInternalOnly ? L.PortInternalOnlyHint : item.LanAddress;
+            if (item.OpenLabel != L.OpenButton ||
+                item.CopyLabel != L.CopyButton ||
+                item.ScopeLabel != scopeLabel ||
+                item.LanAddress != lanAddress)
             {
-                SelectedPortItems[i] = item with { OpenLabel = L.OpenButton, CopyLabel = L.CopyButton };
+                SelectedPortItems[i] = item with
+                {
+                    OpenLabel = L.OpenButton,
+                    CopyLabel = L.CopyButton,
+                    ScopeLabel = scopeLabel,
+                    LanAddress = lanAddress
+                };
             }
         }
     }

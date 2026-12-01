@@ -304,7 +304,7 @@ public sealed class FirewallManager : IFirewallManager
                     Name: name,
                     Key: key,
                     Profiles: rule.GetProfiles(),
-                    Enabled: rule.GetEnabled() == FirewallComInterop.VariantTrue));
+                    Enabled: rule.GetEnabled() != FirewallComInterop.VariantFalse));
             }
             finally
             {
@@ -344,7 +344,7 @@ public sealed class FirewallManager : IFirewallManager
         string expectedLocalPort,
         int expectedProfiles)
     {
-        return rule.GetEnabled() == FirewallComInterop.VariantTrue
+        return rule.GetEnabled() != FirewallComInterop.VariantFalse
             && rule.GetDirection() == FirewallComInterop.NetFwRuleDirectionIn
             && rule.GetAction() == FirewallComInterop.NetFwActionAllow
             && rule.GetProtocol() == expectedProtocol
