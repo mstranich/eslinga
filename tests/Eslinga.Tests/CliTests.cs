@@ -30,6 +30,22 @@ public sealed class CliTests : IDisposable
     {
         CliParseResult result = CliParser.Parse([]);
         Assert.Equal(CliMode.Gui, result.Mode);
+        Assert.Null(result.Command);
+        Assert.False(result.Options.Tray);
+    }
+
+    [Theory]
+    [InlineData(new[] { "--tray" }, true, null)]
+    [InlineData(new[] { "-Tray" }, true, null)]
+    [InlineData(new[] { "--tray", "--config", @"C:\repo\etc\config.json" }, true, @"C:\repo\etc\config.json")]
+    [InlineData(new[] { "--config", @"C:\repo\etc\config.json" }, false, @"C:\repo\etc\config.json")]
+    public void Parse_DirectGuiFlags_SelectGuiMode(string[] args, bool expectedTray, string? expectedConfig)
+    {
+        CliParseResult result = CliParser.Parse(args);
+        Assert.Equal(CliMode.Gui, result.Mode);
+        Assert.Null(result.Command);
+        Assert.Equal(expectedTray, result.Options.Tray);
+        Assert.Equal(expectedConfig, result.Options.ConfigPath);
     }
 
     [Theory]
@@ -64,6 +80,10 @@ public sealed class CliTests : IDisposable
 
     [Theory]
     [InlineData("unknowncmd")]
+    [InlineData("gui")]
+    [InlineData("gui", "--tray")]
+    [InlineData("start", "--tray")]
+    [InlineData("--tray", "--force")]
     [InlineData("expose")]
     [InlineData("expose", "--watch")]
     [InlineData("expose", "--clear")]
@@ -172,6 +192,27 @@ public sealed class CliTests : IDisposable
         Assert.Equal(1, exitCode);
         Assert.Contains("ERROR:", stderr.ToString(), StringComparison.Ordinal);
         Assert.Contains("Unknown command 'expose'", stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GuiSubcommand_RemovedFromHelpParserAndDispatcher()
+    {
+        string usage = CliParser.GetUsageText();
+        Assert.Contains("eslinga.exe [--tray]", usage, StringComparison.Ordinal);
+        Assert.DoesNotContain("eslinga.exe gui", usage, StringComparison.OrdinalIgnoreCase);
+
+        CliParseResult parsed = CliParser.Parse(["gui"]);
+        Assert.Equal(CliMode.Error, parsed.Mode);
+        Assert.Contains("Unknown command 'gui'", parsed.ErrorMessage, StringComparison.Ordinal);
+
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        CliDispatcher dispatcher = new(stdout: stdout, stderr: stderr, workspaceBaseOverride: _tempRoot);
+
+        int exitCode = dispatcher.Execute(["gui"]);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Unknown command 'gui'", stderr.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

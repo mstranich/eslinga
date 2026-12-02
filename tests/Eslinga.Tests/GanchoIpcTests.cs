@@ -94,20 +94,26 @@ public sealed class GanchoIpcTests : IDisposable
     }
 
     [Fact]
-    public void CliParser_RoutesGuiAndTrayFlagsToCliModeGui()
+    public void CliParser_RoutesDirectAndTrayFlagsToCliModeGui()
     {
-        CliParseResult guiDefault = CliParser.Parse(["gui"]);
+        CliParseResult guiDefault = CliParser.Parse([]);
         Assert.Equal(CliMode.Gui, guiDefault.Mode);
+        Assert.Null(guiDefault.Command);
         Assert.False(guiDefault.Options.Tray);
 
-        CliParseResult guiTray = CliParser.Parse(["gui", "--tray", "--config", @"C:\repo\etc\config.json"]);
+        CliParseResult guiTray = CliParser.Parse(["--tray", "--config", @"C:\repo\etc\config.json"]);
         Assert.Equal(CliMode.Gui, guiTray.Mode);
+        Assert.Null(guiTray.Command);
         Assert.True(guiTray.Options.Tray);
         Assert.Equal(@"C:\repo\etc\config.json", guiTray.Options.ConfigPath);
 
-        CliParseResult directTray = CliParser.Parse(["--tray"]);
+        CliParseResult directTray = CliParser.Parse(["-Tray"]);
         Assert.Equal(CliMode.Gui, directTray.Mode);
+        Assert.Null(directTray.Command);
         Assert.True(directTray.Options.Tray);
+
+        CliParseResult legacyGui = CliParser.Parse(["gui"]);
+        Assert.Equal(CliMode.Error, legacyGui.Mode);
     }
 
     [Fact]

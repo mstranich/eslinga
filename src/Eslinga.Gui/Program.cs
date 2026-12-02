@@ -27,11 +27,6 @@ internal static class Program
         for (int i = 0; i < args.Length; i++)
         {
             string token = args[i];
-            if (string.Equals(token, "gui", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             if (string.Equals(token, "--tray", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(token, "-Tray", StringComparison.OrdinalIgnoreCase))
             {

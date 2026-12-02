@@ -131,24 +131,19 @@ public sealed class TrayFlyoutTests
         Assert.Null(action0);
         Assert.False(tray0);
 
-        Assert.True(Program.TryExtractGuiStartupArgs(["gui"], out string? actionGui, out _, out bool trayGui));
-        Assert.Null(actionGui);
-        Assert.False(trayGui);
-
-        Assert.True(Program.TryExtractGuiStartupArgs(["gui", "--tray"], out string? actionTray, out _, out bool trayOnly));
-        Assert.Null(actionTray);
-        Assert.True(trayOnly);
+        Assert.False(Program.TryExtractGuiStartupArgs(["gui"], out _, out _, out _));
+        Assert.False(Program.TryExtractGuiStartupArgs(["gui", "--tray"], out _, out _, out _));
 
         Assert.True(Program.TryExtractGuiStartupArgs(["--tray"], out string? actionFlagTray, out _, out bool trayDirect));
         Assert.Null(actionFlagTray);
         Assert.True(trayDirect);
 
-        Assert.True(Program.TryExtractGuiStartupArgs(["gui", "--config", @"C:\repo\etc\config.json"], out string? actionGuiCfg, out string? cfgGui, out bool trayCfg));
-        Assert.Null(actionGuiCfg);
-        Assert.Equal(@"C:\repo\etc\config.json", cfgGui);
-        Assert.False(trayCfg);
+        Assert.True(Program.TryExtractGuiStartupArgs(["-Tray", "--config", @"C:\repo\etc\config.json"], out string? actionTrayCfg, out string? cfgTray, out bool trayCfg));
+        Assert.Null(actionTrayCfg);
+        Assert.Equal(@"C:\repo\etc\config.json", cfgTray);
+        Assert.True(trayCfg);
 
-        Assert.False(Program.TryExtractGuiStartupArgs(["gui", "--help"], out _, out _, out _));
+        Assert.False(Program.TryExtractGuiStartupArgs(["--help"], out _, out _, out _));
 
         Assert.True(Program.TryExtractGuiStartupArgs(["--elevated-action", "start", "--config", @"C:\repo\etc\config.json"], out string? action1, out string? cfg1, out bool trayElev));
         Assert.Equal("start", action1);

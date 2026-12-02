@@ -137,7 +137,7 @@ Launch the graphical workbench and system tray icon:
 Or start minimized to the system tray only:
 
 ```powershell
-.\eslinga.exe gui --tray
+.\eslinga.exe --tray
 ```
 
 - **System Tray Flyout**: Live engine status badge, quick Start / Stop / Restart actions, LAN Exposure toggle, and one-click links to open published HTTP services in your browser.
@@ -151,11 +151,10 @@ Or start minimized to the system tray only:
 
 ## CLI Reference
 
-Usage: `eslinga.exe <command> [options]`
+Usage: `eslinga.exe [--tray]` or `eslinga.exe <command> [options]`
 
 | Command | Supported Options | Description |
 | --- | --- | --- |
-| `gui` | `--tray` | Launch the graphical workbench and system tray icon (`--tray` starts tray-only) |
 | `install` | `--data-vhdx-path <path>`, `--non-interactive` | Install Alpine WSL 2 distro, `data.vhdx`, mTLS certs, CLI tools, and Docker Engine |
 | `start` | `--non-interactive` | Mount `data.vhdx`, start Docker Engine, and launch/sync LAN exposure |
 | `stop` | `--force`, `--all` | Stop LAN exposure and Docker Engine (`--force` terminates distro; `--all` shuts down WSL) |

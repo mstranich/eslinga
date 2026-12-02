@@ -94,7 +94,7 @@ public sealed class CliDispatcher
 
             case CliMode.Gui:
             default:
-                _stderr.WriteLine("ERROR: Use 'eslinga gui' to launch the desktop workbench.");
+                _stderr.WriteLine("ERROR: Run 'eslinga.exe' (or 'eslinga.exe --tray') to launch the desktop workbench.");
                 return 1;
         }
     }

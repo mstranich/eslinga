@@ -36,7 +36,6 @@ public static class CliParser
 {
     public static readonly IReadOnlyList<string> SupportedCommands =
     [
-        "gui",
         "install",
         "start",
         "stop",
@@ -50,7 +49,6 @@ public static class CliParser
 
     private static readonly Dictionary<string, HashSet<string>> AllowedFlagsByCommand = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["gui"] = new(StringComparer.OrdinalIgnoreCase) { "tray" },
         ["install"] = new(StringComparer.OrdinalIgnoreCase) { "data-vhdx-path", "non-interactive" },
         ["uninstall"] = new(StringComparer.OrdinalIgnoreCase) { "delete-docker-data", "remove-configuration", "non-interactive" },
         ["start"] = new(StringComparer.OrdinalIgnoreCase) { "non-interactive" },
@@ -68,7 +66,7 @@ public static class CliParser
 
         if (args.Length == 0)
         {
-            return new CliParseResult(CliMode.Gui, "gui", new CliOptions());
+            return new CliParseResult(CliMode.Gui, Command: null, new CliOptions());
         }
 
         string? command = null;
@@ -191,17 +189,23 @@ public static class CliParser
             }
         }
 
-        if (command is null && tray)
-        {
-            return new CliParseResult(CliMode.Gui, "gui", new CliOptions
-            {
-                ConfigPath = configPath,
-                Tray = true
-            });
-        }
-
         if (command is null)
         {
+            if (commandFlags.Count == 0 || commandFlags.All(flag => flag.CanonicalFlag == "tray"))
+            {
+                return new CliParseResult(CliMode.Gui, Command: null, new CliOptions
+                {
+                    ConfigPath = configPath,
+                    Tray = tray
+                });
+            }
+
+            if (tray)
+            {
+                string invalidFlag = commandFlags.First(flag => flag.CanonicalFlag != "tray").RawFlag;
+                return ErrorResult(null, $"The argument '{invalidFlag}' cannot be combined with '--tray'. Run 'eslinga --help' for usage.");
+            }
+
             return ErrorResult(null, "A command is required when passing CLI flags. Run 'eslinga --help' for usage.");
         }
 
@@ -228,11 +232,6 @@ public static class CliParser
             Tray = tray
         };
 
-        if (string.Equals(command, "gui", StringComparison.OrdinalIgnoreCase))
-        {
-            return new CliParseResult(CliMode.Gui, "gui", options);
-        }
-
         return new CliParseResult(CliMode.Command, command, options);
     }
 
@@ -241,12 +240,10 @@ public static class CliParser
         Eslinga - Lightweight Docker Engine on WSL 2
 
         Usage:
-          eslinga.exe                       Open workbench window and tray icon
-          eslinga.exe gui [--tray]          Open workbench window (or --tray for tray only)
+          eslinga.exe [--tray]              Open workbench window (or --tray for tray only)
           eslinga.exe <command> [options]   Run CLI command
 
         Commands:
-          gui         Launch the graphical workbench and system tray icon
           install     Install Alpine WSL 2 distro, data.vhdx, certs and Docker Engine
           start       Mount data.vhdx, start Docker Engine and sync LAN exposure
           stop        Stop LAN exposure and Docker Engine
@@ -257,13 +254,15 @@ public static class CliParser
           uninstall   Remove WSL distro, tasks and managed environment settings
           status      Show configuration, resolved paths and elevation status
 
+        GUI options:
+          --tray, -Tray                     Start minimized to system tray only
+
         Global options:
           --config <path>, -Config <path>   Use explicit etc/config.json path
           --help, -h, -?                    Show this help message
           --version, -v                     Show application version
 
         Command options:
-          gui:       --tray (-Tray)
           install:   --data-vhdx-path <path> (-DataVhdxPath), --non-interactive (-NonInteractive)
           uninstall: --delete-docker-data (-DeleteDockerData), --remove-configuration (-RemoveConfiguration), --non-interactive (-NonInteractive)
           start:     --non-interactive (-NonInteractive)
