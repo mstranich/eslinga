@@ -21,26 +21,30 @@ public sealed class IpcTests
         });
 
         // Win32 Mutexes are thread-affine (re-entrant on the owning thread), so simulate the secondary
-        // process from a separate thread.
-        await Task.Run(async () =>
-        {
-            using SingleInstanceCoordinator secondary = new(instanceId);
-            Assert.False(secondary.IsPrimary);
+        // process on a dedicated OS thread rather than Task.Run (which may reuse the owning thread).
+        await Task.Factory.StartNew(
+            async () =>
+            {
+                using SingleInstanceCoordinator secondary = new(instanceId);
+                Assert.False(secondary.IsPrimary);
 
-            IpcResponse activateResponse = await secondary.SendToPrimaryAsync(
-                new IpcMessage("activate"),
-                TimeSpan.FromSeconds(5));
+                IpcResponse activateResponse = await secondary.SendToPrimaryAsync(
+                    new IpcMessage("activate"),
+                    TimeSpan.FromSeconds(5));
 
-            Assert.True(activateResponse.Ok);
-            Assert.Equal("Handled activate", activateResponse.Message);
+                Assert.True(activateResponse.Ok);
+                Assert.Equal("Handled activate", activateResponse.Message);
 
-            IpcResponse statusResponse = await secondary.SendToPrimaryAsync(
-                new IpcMessage("cli-forward", ["status", "--json"]),
-                TimeSpan.FromSeconds(5));
+                IpcResponse statusResponse = await secondary.SendToPrimaryAsync(
+                    new IpcMessage("cli-forward", ["status", "--json"]),
+                    TimeSpan.FromSeconds(5));
 
-            Assert.True(statusResponse.Ok);
-            Assert.Equal("Handled cli-forward", statusResponse.Message);
-        });
+                Assert.True(statusResponse.Ok);
+                Assert.Equal("Handled cli-forward", statusResponse.Message);
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).Unwrap();
 
         Assert.Equal(2, received.Count);
         Assert.Equal("activate", received[0].Command);
