@@ -10,6 +10,7 @@ using Eslinga.Gui.UI;
 using Eslinga.Core.Configuration;
 using Eslinga.Core.Docker;
 using Eslinga.Core.Engine;
+using Eslinga.Core.Ipc;
 using Eslinga.Core.Logging;
 using Eslinga.Core.Security;
 using Xunit;
@@ -48,22 +49,28 @@ public sealed class TrayFlyoutTests
     }
 
     [Fact]
-    public async Task ViewModel_HidesAdminBadgeWhenNonElevated_AndRelaunchesOnAdminAction()
+    public async Task ViewModel_HidesAdminBadgeWhenNonElevated_AndLaunchesGanchoInsteadOfSelfElevating()
     {
         FakeElevationService elevation = new(isElevated: false);
-        FakeRelauncher relauncher = new(ElevationRelaunchStatus.Launched);
+        FakeGanchoIpcClient gancho = new() { Available = false };
+        FakeRelauncher relauncher = new(ElevationRelaunchStatus.Launched)
+        {
+            OnLaunchGancho = () => gancho.Available = true
+        };
         FakeDeElevatedLauncher browserLauncher = new();
         bool exitRequested = false;
 
-        TrayFlyoutViewModel vm = CreateViewModel(elevation, relauncher, browserLauncher);
+        TrayFlyoutViewModel vm = CreateViewModel(elevation, relauncher, browserLauncher, gancho);
         vm.RequestExit += () => exitRequested = true;
 
         Assert.False(vm.ShowAdminBadge);
 
         await vm.StartEngineAsync();
 
-        Assert.Equal("start", relauncher.LastAction);
-        Assert.True(exitRequested);
+        Assert.Null(relauncher.LastAction);
+        Assert.Equal(1, relauncher.GanchoLaunchCount);
+        Assert.Contains(gancho.SentRequests, r => r.Command == GanchoCommands.Start);
+        Assert.False(exitRequested);
     }
 
     [Fact]
@@ -156,7 +163,8 @@ public sealed class TrayFlyoutTests
     private static TrayFlyoutViewModel CreateViewModel(
         IElevationService elevation,
         IElevationRelauncher relauncher,
-        IDeElevatedProcessLauncher browserLauncher)
+        IDeElevatedProcessLauncher browserLauncher,
+        IGanchoIpcClient? ganchoClient = null)
     {
         ConfigLoadResult cfg = new(
             EslingaConfig.CreateDefault(),
@@ -174,7 +182,24 @@ public sealed class TrayFlyoutTests
             new EslingaLogger([]),
             _ => new DockerApiClient(new StubDockerHandler(), new Uri("https://127.0.0.1:2376")),
             () => new FakeLifecycleService(),
-            () => new FakeScheduledTaskService());
+            () => new FakeScheduledTaskService(),
+            ganchoClient: ganchoClient);
+    }
+
+    private sealed class FakeGanchoIpcClient : IGanchoIpcClient
+    {
+        public string PipeName => "fake-tray-pipe";
+        public bool Available { get; set; }
+        public List<GanchoRequest> SentRequests { get; } = [];
+
+        public Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default) => Task.FromResult(Available);
+
+        public Task<GanchoResponse> SendAsync(GanchoRequest request, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        {
+            SentRequests.Add(request);
+            GanchoStatusDto status = new(true, 1234, true, true, false, null);
+            return Task.FromResult(new GanchoResponse(Ok: true, ExitCode: 0, Message: "OK", Status: status));
+        }
     }
 
     private sealed class FakeElevationService(bool isElevated) : IElevationService
@@ -187,9 +212,19 @@ public sealed class TrayFlyoutTests
     private sealed class FakeRelauncher(ElevationRelaunchStatus status) : IElevationRelauncher
     {
         public string? LastAction { get; private set; }
+        public int GanchoLaunchCount { get; private set; }
+        public Action? OnLaunchGancho { get; init; }
+
         public ElevationRelaunchResult TryRelaunchElevated(string elevatedAction, string? configPath = null)
         {
             LastAction = elevatedAction;
+            return new ElevationRelaunchResult(status);
+        }
+
+        public ElevationRelaunchResult TryLaunchGanchoElevated(string? configPath = null)
+        {
+            GanchoLaunchCount++;
+            OnLaunchGancho?.Invoke();
             return new ElevationRelaunchResult(status);
         }
     }

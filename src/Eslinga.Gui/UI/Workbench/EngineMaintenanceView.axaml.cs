@@ -34,11 +34,15 @@ public partial class EngineMaintenanceView : UserControl
         }
     }
 
-    private async void OnUninstallClick(object? sender, RoutedEventArgs e)
+    private void OnGoToDangerZoneClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is EngineMaintenanceViewModel vm)
+        if (TopLevel.GetTopLevel(this) is MainWindow mainWindow)
         {
-            await vm.UninstallEngineAsync();
+            mainWindow.OpenSettingsDangerZone();
+        }
+        else if (TopLevel.GetTopLevel(this) is Window { DataContext: WorkbenchViewModel workbench })
+        {
+            workbench.SelectTabByName("settings");
         }
     }
 

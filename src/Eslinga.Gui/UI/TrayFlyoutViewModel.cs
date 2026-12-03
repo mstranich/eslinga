@@ -150,7 +150,24 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         });
     }
 
-    internal bool RequestElevationForAction(string elevatedAction) => EnsureElevatedOrRelaunch(elevatedAction);
+    internal async Task<GanchoEnsureResult> EnsureGanchoAsync(CancellationToken cancellationToken = default)
+    {
+        GanchoEnsureResult result = await GanchoSessionHelper.EnsureGanchoAvailableAsync(
+            _ganchoClient,
+            _elevationRelauncher,
+            _config.LoadedFromUserFile ? _config.ConfigPath : null,
+            L.StatusUacCancelled,
+            L.StatusUacFailed,
+            timeout: TimeSpan.FromSeconds(15),
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        if (result.IsReady)
+        {
+            _uiPost(() => IsGanchoConnected = true);
+        }
+
+        return result;
+    }
 
     internal void CopyText(string text)
     {
@@ -431,7 +448,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
             return;
         }
 
-        if (!EnsureElevatedOrRelaunch(desired ? "enable-autostart" : "disable-autostart"))
+        if (!CanRunInProcessWhenPrivileged(L.StatusUacFailed))
         {
             _uiPost(() => OnPropertyChanged(nameof(AutostartEnabled)));
             return;
@@ -487,7 +504,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
             return;
         }
 
-        if (!EnsureElevatedOrRelaunch(desired ? "enable-lan" : "disable-lan"))
+        if (!CanRunInProcessWhenPrivileged(L.StatusUacFailed))
         {
             _uiPost(() => OnPropertyChanged(nameof(LanExposureEnabled)));
             return;
@@ -713,32 +730,14 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
             return false;
         }
 
-        ElevationRelaunchResult launch = _elevationRelauncher.TryLaunchGanchoElevated(
-            _config.LoadedFromUserFile ? _config.ConfigPath : null);
-        if (launch.Status == ElevationRelaunchStatus.Cancelled)
+        GanchoEnsureResult ensure = await EnsureGanchoAsync(cancellationToken).ConfigureAwait(false);
+        if (!ensure.IsReady)
         {
-            _uiPost(() => StatusBannerMessage = L.StatusUacCancelled);
+            _uiPost(() => StatusBannerMessage = ensure.ErrorMessage ?? L.StatusUacFailed);
             return false;
         }
 
-        if (launch.Status != ElevationRelaunchStatus.Launched)
-        {
-            return false;
-        }
-
-        for (int attempt = 0; attempt < 25; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (await _ganchoClient.IsAvailableAsync(cancellationToken).ConfigureAwait(false))
-            {
-                _uiPost(() => IsGanchoConnected = true);
-                return true;
-            }
-
-            await Task.Delay(150, cancellationToken).ConfigureAwait(false);
-        }
-
-        return false;
+        return true;
     }
 
     private async Task<bool> TryRunViaGanchoAsync(
@@ -828,12 +827,7 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
             return;
         }
 
-        if (string.Equals(StatusBannerMessage, L.StatusUacCancelled, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        if (!EnsureElevatedOrRelaunch(actionName))
+        if (!CanRunInProcessWhenPrivileged(L.StatusUacFailed))
         {
             return;
         }
@@ -860,28 +854,19 @@ public sealed class TrayFlyoutViewModel : INotifyPropertyChanged
         }
     }
 
-    private bool EnsureElevatedOrRelaunch(string elevatedAction)
+    private bool CanRunInProcessWhenPrivileged(string fallbackBanner)
     {
         if (_elevationService.IsElevated())
         {
             return true;
         }
 
-        ElevationRelaunchResult relaunch = _elevationRelauncher.TryRelaunchElevated(
-            elevatedAction,
-            _config.LoadedFromUserFile ? _config.ConfigPath : null);
-
-        if (relaunch.Status == ElevationRelaunchStatus.Launched)
-        {
-            _uiPost(() => RequestExit?.Invoke());
-            return false;
-        }
-
         _uiPost(() =>
         {
-            StatusBannerMessage = relaunch.Status == ElevationRelaunchStatus.Cancelled
-                ? L.StatusUacCancelled
-                : L.StatusUacFailed;
+            if (string.IsNullOrWhiteSpace(StatusBannerMessage))
+            {
+                StatusBannerMessage = fallbackBanner;
+            }
         });
 
         return false;

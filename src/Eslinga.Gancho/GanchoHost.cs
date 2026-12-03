@@ -158,6 +158,9 @@ public sealed class GanchoHost : IAsyncDisposable
                 case GanchoCommands.Install:
                     return await ExecuteInstallAsync(request.ConfigPath, cancellationToken).ConfigureAwait(false);
 
+                case GanchoCommands.Uninstall:
+                    return await ExecuteUninstallAsync(request, cancellationToken).ConfigureAwait(false);
+
                 case GanchoCommands.Shutdown:
                     return await ExecuteShutdownAsync(stopEngine: request.BoolArg == true, force: request.Force, cancellationToken)
                         .ConfigureAwait(false);
@@ -395,6 +398,33 @@ public sealed class GanchoHost : IAsyncDisposable
             Message: res.Message,
             Status: status,
             LanSnapshot: status.LanSnapshot);
+    }
+
+    private async Task<GanchoResponse> ExecuteUninstallAsync(GanchoRequest request, CancellationToken cancellationToken)
+    {
+        await StopLanCoordinatorAsync().ConfigureAwait(false);
+        string resolvedConfig = string.IsNullOrWhiteSpace(request.ConfigPath)
+            ? _config.ConfigPath
+            : request.ConfigPath.Trim();
+        ConfigLocations locations = PathResolver.ResolveConfigLocations(resolvedConfig);
+        ConfigLoadResult targetConfig = _configStore.LoadOrDefault(locations.ConfigPath, locations.DefaultConfigPath);
+
+        UninstallResult res = await _maintenanceService
+            .UninstallAsync(
+                targetConfig,
+                new UninstallOptions(
+                    DeleteDockerData: request.DeleteDockerData,
+                    DeleteBackups: request.DeleteBackups,
+                    RemoveConfiguration: request.RemoveConfiguration,
+                    NonInteractive: true),
+                progress: null,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return new GanchoResponse(
+            Ok: res.Succeeded,
+            ExitCode: res.Succeeded ? 0 : 1,
+            Message: res.Message);
     }
 
     private async Task<GanchoResponse> ExecuteShutdownAsync(bool stopEngine, bool force, CancellationToken cancellationToken)

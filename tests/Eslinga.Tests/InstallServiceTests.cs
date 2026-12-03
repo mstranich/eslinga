@@ -131,6 +131,7 @@ public sealed class InstallServiceTests : IDisposable
         Assert.Equal("existing-docker-data", await File.ReadAllTextAsync(existingVhdx));
         Assert.DoesNotContain(runner.Invocations, i => i.FileName == "diskpart.exe");
         Assert.Contains(runner.Invocations, i => i.FileName == "docker.exe" && i.JoinedArguments == "run --rm hello-world");
+        Assert.False(File.Exists(Path.Combine(_tempRoot, "runtime", "downloads", "alpine-minirootfs-3.24.1-x86_64.tar.gz")));
     }
 
     private InstallService CreateInstallService(

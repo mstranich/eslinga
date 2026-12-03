@@ -32,9 +32,6 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
     private string _maxSizeText = "256 GB";
     private string _dockerVersionText = "-";
     private bool _createBackupBeforeUpdate = true;
-    private bool _deleteDockerDataOnUninstall;
-    private bool _removeConfigOnUninstall;
-    private bool _confirmUninstall;
     private bool _isBusy;
     private double _progressPercent;
     private string _progressMessage = string.Empty;
@@ -121,30 +118,6 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
         set { if (_createBackupBeforeUpdate != value) { _createBackupBeforeUpdate = value; OnPropertyChanged(); } }
     }
 
-    public bool DeleteDockerDataOnUninstall
-    {
-        get => _deleteDockerDataOnUninstall;
-        set { if (_deleteDockerDataOnUninstall != value) { _deleteDockerDataOnUninstall = value; OnPropertyChanged(); } }
-    }
-
-    public bool RemoveConfigOnUninstall
-    {
-        get => _removeConfigOnUninstall;
-        set { if (_removeConfigOnUninstall != value) { _removeConfigOnUninstall = value; OnPropertyChanged(); } }
-    }
-
-    public bool ConfirmUninstall
-    {
-        get => _confirmUninstall;
-        set
-        {
-            if (_confirmUninstall == value) return;
-            _confirmUninstall = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(CanUninstall));
-        }
-    }
-
     public bool IsBusy
     {
         get => _isBusy;
@@ -154,12 +127,10 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
             _isBusy = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanRunOperations));
-            OnPropertyChanged(nameof(CanUninstall));
         }
     }
 
     public bool CanRunOperations => !_isBusy;
-    public bool CanUninstall => !_isBusy && _confirmUninstall;
 
     public double ProgressPercent
     {
@@ -229,9 +200,36 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
 
     public async Task InstallOrRepairAsync(CancellationToken cancellationToken = default)
     {
+        if (_trayVm.GanchoClient is { } gancho)
+        {
+            await RunOperationAsync(async (progress, ct) =>
+            {
+                progress.Report(new OperationProgress("install", "Running Install / Repair via Eslinga Gancho...", 10, 100));
+                Security.GanchoEnsureResult ensure = await _trayVm.EnsureGanchoAsync(ct).ConfigureAwait(false);
+                if (!ensure.IsReady)
+                {
+                    throw new InvalidOperationException(ensure.ErrorMessage ?? L.StatusUacFailed);
+                }
+
+                GanchoResponse resp = await gancho
+                    .SendAsync(new GanchoRequest(GanchoCommands.Install, ConfigPath: _getConfig().ConfigPath), TimeSpan.FromMinutes(15), ct)
+                    .ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(resp.Message))
+                {
+                    AppendConsoleLine(resp.Message);
+                }
+
+                if (!resp.Ok)
+                {
+                    throw new InvalidOperationException(resp.Message ?? "Install failed.");
+                }
+            }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (!_trayVm.ShowAdminBadge)
         {
-            _trayVm.RequestElevationForAction("open-engine");
+            AppendConsoleLine(L.StatusUacFailed);
             return;
         }
 
@@ -253,12 +251,18 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
 
     public async Task UpdateEngineAsync(CancellationToken cancellationToken = default)
     {
-        if (_trayVm.GanchoClient is { } gancho && await gancho.IsAvailableAsync(cancellationToken).ConfigureAwait(false))
+        if (_trayVm.GanchoClient is { } gancho)
         {
             bool backup = _createBackupBeforeUpdate;
             await RunOperationAsync(async (progress, ct) =>
             {
                 progress.Report(new OperationProgress("update", "Running update via Eslinga Gancho...", 20, 100));
+                Security.GanchoEnsureResult ensure = await _trayVm.EnsureGanchoAsync(ct).ConfigureAwait(false);
+                if (!ensure.IsReady)
+                {
+                    throw new InvalidOperationException(ensure.ErrorMessage ?? L.StatusUacFailed);
+                }
+
                 GanchoResponse resp = await gancho
                     .SendAsync(new GanchoRequest(GanchoCommands.Update, CreateBackup: backup, ConfigPath: _getConfig().ConfigPath), TimeSpan.FromMinutes(10), ct)
                     .ConfigureAwait(false);
@@ -277,7 +281,7 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
 
         if (!_trayVm.ShowAdminBadge)
         {
-            _trayVm.RequestElevationForAction("open-engine");
+            AppendConsoleLine(L.StatusUacFailed);
             return;
         }
 
@@ -295,46 +299,6 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
                 throw new InvalidOperationException(result.Message);
             }
         }, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task UninstallEngineAsync(CancellationToken cancellationToken = default)
-    {
-        if (!_confirmUninstall)
-        {
-            return;
-        }
-
-        if (!_trayVm.ShowAdminBadge)
-        {
-            _trayVm.RequestElevationForAction("open-engine");
-            return;
-        }
-
-        bool deleteData = _deleteDockerDataOnUninstall;
-        bool removeConfig = _removeConfigOnUninstall;
-
-        await RunOperationAsync(async (progress, ct) =>
-        {
-            ConfigLoadResult cfg = _getConfig();
-            UninstallResult result = await _maintenanceService
-                .UninstallAsync(
-                    cfg,
-                    new UninstallOptions(
-                        DeleteDockerData: deleteData,
-                        RemoveConfiguration: removeConfig,
-                        NonInteractive: true),
-                    progress,
-                    ct)
-                .ConfigureAwait(false);
-
-            AppendConsoleLine(result.Message);
-            if (!result.Succeeded)
-            {
-                throw new InvalidOperationException(result.Message);
-            }
-        }, cancellationToken).ConfigureAwait(false);
-
-        _uiPost(() => ConfirmUninstall = false);
     }
 
     public void RefreshSystemLog()

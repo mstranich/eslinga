@@ -3,7 +3,9 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Eslinga.Gui.Localization;
+using Eslinga.Gui.Security;
 using Eslinga.Core.Configuration;
+using Eslinga.Core.Ipc;
 
 namespace Eslinga.Gui.UI.Workbench;
 
@@ -51,6 +53,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
     private string? _statusMessage;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    internal event Action? UninstallCompleted;
 
     public SettingsViewModel(
         TrayFlyoutViewModel trayVm,
@@ -282,6 +285,66 @@ public sealed class SettingsViewModel : INotifyPropertyChanged
             _uiPost(() => IsSaving = false);
         }
     }
+
+    public async Task<(bool Succeeded, string? ErrorMessage)> UninstallEslingaAsync(
+        bool deleteDockerData,
+        bool deleteBackups,
+        bool removeConfiguration,
+        CancellationToken cancellationToken = default)
+    {
+        if (_trayVm.GanchoClient is not { } gancho)
+        {
+            return (false, L.StatusUacFailed);
+        }
+
+        GanchoEnsureResult ensure = await _trayVm.EnsureGanchoAsync(cancellationToken).ConfigureAwait(false);
+        if (!ensure.IsReady)
+        {
+            return (false, ensure.ErrorMessage ?? L.StatusUacFailed);
+        }
+
+        try
+        {
+            GanchoResponse resp = await gancho
+                .SendAsync(
+                    new GanchoRequest(
+                        GanchoCommands.Uninstall,
+                        ConfigPath: _baseline.ConfigPath,
+                        DeleteDockerData: deleteDockerData,
+                        DeleteBackups: deleteBackups,
+                        RemoveConfiguration: removeConfiguration),
+                    TimeSpan.FromMinutes(10),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!resp.Ok)
+            {
+                return (false, string.IsNullOrWhiteSpace(resp.Message) ? "Uninstallation failed." : resp.Message);
+            }
+
+            try
+            {
+                await gancho
+                    .SendAsync(
+                        new GanchoRequest(GanchoCommands.Shutdown, BoolArg: false, ConfigPath: _baseline.ConfigPath),
+                        TimeSpan.FromSeconds(10),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort shutdown: Gancho may close the pipe immediately upon exiting.
+            }
+
+            return (true, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    internal void NotifyUninstallCompleted() => _uiPost(() => UninstallCompleted?.Invoke());
 
     public void ResetDraft()
     {

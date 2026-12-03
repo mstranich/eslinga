@@ -235,12 +235,13 @@ public sealed class MaintenanceService : IMaintenanceService
                 await _wsl.UnregisterDistroAsync(distro, cancellationToken).ConfigureAwait(false);
             }
 
-            Report(progress, "uninstall", "Cleaning up runtime files and environment variables...", 3, 5);
-            CleanupDistributionDirectory(configResult.EtcDirectory, paths.DistributionDirectory);
+            Report(progress, "uninstall", "Cleaning up runtime files, downloads, certificates, and environment variables...", 3, 5);
+            CleanupDistributionDirectory(paths.DistributionDirectory);
+            CleanupDownloadsDirectory(paths.Downloads);
             _environmentService.ClearManagedEnvironment(config);
             CleanupClientCertificates(paths.ClientCertificates);
 
-            Report(progress, "uninstall", "Finalizing data and configuration disposition...", 4, 5);
+            Report(progress, "uninstall", "Finalizing data, backups, and configuration disposition...", 4, 5);
             bool dataDeleted = false;
             if (dataExists)
             {
@@ -256,6 +257,8 @@ public sealed class MaintenanceService : IMaintenanceService
                 }
             }
 
+            bool backupsDeleted = CleanupBackupsDirectory(paths.Backups, options.DeleteBackups);
+
             bool configRemoved = false;
             if (options.RemoveConfiguration && File.Exists(configResult.ConfigPath))
             {
@@ -266,10 +269,14 @@ public sealed class MaintenanceService : IMaintenanceService
             const string completedMessage = "Uninstallation completed.";
             Report(progress, "uninstall", completedMessage, 5, 5);
 
+            // Clean logs last so step 4-5 log messages do not recreate runtime/logs/app.log.
+            CleanupLogsDirectory(paths.Logs);
+
             return new UninstallResult(
                 Succeeded: true,
                 Message: completedMessage,
                 DataVhdxDeleted: dataDeleted,
+                BackupsDeleted: backupsDeleted,
                 ConfigurationRemoved: configRemoved);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -287,25 +294,156 @@ public sealed class MaintenanceService : IMaintenanceService
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
-    private void CleanupDistributionDirectory(string etcDirectory, string distributionDirectory)
+    private void CleanupDistributionDirectory(string distributionDirectory)
+        => CleanupDirectoryBestEffort(distributionDirectory, "distribution directory");
+
+    private void CleanupDownloadsDirectory(string downloadsDirectory)
+        => CleanupDirectoryBestEffort(downloadsDirectory, "downloads directory");
+
+    private void CleanupDirectoryBestEffort(string directoryPath, string label)
     {
-        string fullDistroDir = Path.GetFullPath(distributionDirectory);
-        if (!Directory.Exists(fullDistroDir))
+        if (string.IsNullOrWhiteSpace(directoryPath))
         {
             return;
         }
 
-        string runtimeRoot = Path.GetFullPath(Path.Combine(etcDirectory, "..", "runtime"))
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string fullPath = Path.GetFullPath(directoryPath);
+        if (!Directory.Exists(fullPath))
+        {
+            return;
+        }
 
-        if (fullDistroDir.StartsWith(runtimeRoot, StringComparison.OrdinalIgnoreCase))
+        if (!IsSafeDirectoryToDelete(fullPath))
         {
-            Directory.Delete(fullDistroDir, recursive: true);
+            _logger?.Warning(LogChannel.App, "uninstall", $"Refused to delete protected directory: {fullPath}");
+            return;
         }
-        else
+
+        try
         {
-            _logger?.Warning(LogChannel.App, "uninstall", $"The external directory was not removed: {fullDistroDir}");
+            Directory.Delete(fullPath, recursive: true);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger?.Warning(LogChannel.App, "uninstall", $"Could not delete {label} '{fullPath}': {ex.Message}");
+        }
+    }
+
+    private void CleanupLogsDirectory(string logsDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(logsDirectory))
+        {
+            return;
+        }
+
+        string fullLogsDir = Path.GetFullPath(logsDirectory);
+        if (!Directory.Exists(fullLogsDir) || !IsSafeDirectoryToDelete(fullLogsDir))
+        {
+            return;
+        }
+
+        foreach (string filePath in Directory.EnumerateFiles(fullLogsDir, "*", SearchOption.AllDirectories))
+        {
+            try
+            {
+                File.Delete(filePath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort: an active process (eslinga-gancho / eslinga-gui) may still hold a log handle.
+                _logger?.Warning(LogChannel.App, "uninstall", $"Could not delete log file '{filePath}': {ex.Message}");
+            }
+        }
+
+        try
+        {
+            foreach (string subDir in Directory.EnumerateDirectories(fullLogsDir))
+            {
+                if (!Directory.EnumerateFileSystemEntries(subDir).Any())
+                {
+                    Directory.Delete(subDir, recursive: false);
+                }
+            }
+
+            if (!Directory.EnumerateFileSystemEntries(fullLogsDir).Any())
+            {
+                Directory.Delete(fullLogsDir, recursive: false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Ignore locked subdirectories.
+        }
+    }
+
+    private bool CleanupBackupsDirectory(string backupsDirectory, bool deleteBackups)
+    {
+        if (!deleteBackups || string.IsNullOrWhiteSpace(backupsDirectory))
+        {
+            return false;
+        }
+
+        string fullBackupsDir = Path.GetFullPath(backupsDirectory);
+        if (!Directory.Exists(fullBackupsDir) || !IsSafeDirectoryToDelete(fullBackupsDir))
+        {
+            return false;
+        }
+
+        try
+        {
+            Directory.Delete(fullBackupsDir, recursive: true);
+            _logger?.Warning(LogChannel.App, "uninstall", $"The backups directory was deleted: {fullBackupsDir}");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger?.Warning(LogChannel.App, "uninstall", $"Could not delete backups directory '{fullBackupsDir}': {ex.Message}");
+            return false;
+        }
+    }
+
+    private static bool IsSafeDirectoryToDelete(string fullPath)
+    {
+        string normalized = Path.GetFullPath(fullPath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string? root = Path.GetPathRoot(normalized)?
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        if (string.IsNullOrWhiteSpace(normalized) ||
+            string.Equals(normalized, root, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Environment.SpecialFolder[] protectedFolders =
+        [
+            Environment.SpecialFolder.Windows,
+            Environment.SpecialFolder.System,
+            Environment.SpecialFolder.SystemX86,
+            Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86,
+            Environment.SpecialFolder.CommonProgramFiles,
+            Environment.SpecialFolder.UserProfile,
+            Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolder.ApplicationData,
+            Environment.SpecialFolder.CommonApplicationData
+        ];
+
+        foreach (Environment.SpecialFolder folder in protectedFolders)
+        {
+            string protectedPath = Environment.GetFolderPath(folder);
+            if (!string.IsNullOrWhiteSpace(protectedPath))
+            {
+                string normProtected = Path.GetFullPath(protectedPath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (string.Equals(normalized, normProtected, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static void CleanupClientCertificates(string clientCertDirectory)

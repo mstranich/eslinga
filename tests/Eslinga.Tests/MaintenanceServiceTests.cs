@@ -94,6 +94,8 @@ public sealed class MaintenanceServiceTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(config.Paths.DistributionDirectory, "ext4.vhdx"), "distro");
         Directory.CreateDirectory(Path.GetDirectoryName(config.Paths.DataVhdx)!);
         await File.WriteAllTextAsync(config.Paths.DataVhdx, "user-docker-data");
+        Directory.CreateDirectory(config.Paths.Downloads);
+        await File.WriteAllTextAsync(Path.Combine(config.Paths.Downloads, "alpine-minirootfs.tar.gz"), "rootfs");
         Directory.CreateDirectory(config.Paths.ClientCertificates);
         await File.WriteAllTextAsync(Path.Combine(config.Paths.ClientCertificates, "ca.pem"), "ca");
         await File.WriteAllTextAsync(Path.Combine(config.Paths.ClientCertificates, "cert.pem"), "cert");
@@ -132,11 +134,22 @@ public sealed class MaintenanceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UninstallAsync_DeletesDataVhdxAndConfigOnlyWhenRequested_AndPreservesExternalDistroDir()
+    public async Task UninstallAsync_DeletesExternalDistroDirLogsAndBackupsWhenRequested()
     {
         string externalDistroDir = Path.Combine(_tempRoot, "custom-external-distro");
         Directory.CreateDirectory(externalDistroDir);
-        await File.WriteAllTextAsync(Path.Combine(externalDistroDir, "keep.txt"), "keep");
+        await File.WriteAllTextAsync(Path.Combine(externalDistroDir, "ext4.vhdx"), "distro-disk");
+
+        string customLogsDir = Path.Combine(_tempRoot, "custom-logs");
+        Directory.CreateDirectory(customLogsDir);
+        string unlockedLog = Path.Combine(customLogsDir, "start.log");
+        await File.WriteAllTextAsync(unlockedLog, "old log");
+        string lockedLog = Path.Combine(customLogsDir, "app.log");
+        await File.WriteAllTextAsync(lockedLog, "active log");
+
+        string customBackupsDir = Path.Combine(_tempRoot, "custom-backups");
+        Directory.CreateDirectory(customBackupsDir);
+        await File.WriteAllTextAsync(Path.Combine(customBackupsDir, "backup.tar"), "tar");
 
         string etcDir = Path.Combine(_tempRoot, "etc");
         Directory.CreateDirectory(etcDir);
@@ -145,7 +158,9 @@ public sealed class MaintenanceServiceTests : IDisposable
         {
             Paths = new PathsConfig
             {
-                DistributionDirectory = externalDistroDir
+                DistributionDirectory = externalDistroDir,
+                Logs = customLogsDir,
+                Backups = customBackupsDir
             }
         };
         new ConfigStore().SaveAtomic(configPath, rawConfig);
@@ -153,22 +168,46 @@ public sealed class MaintenanceServiceTests : IDisposable
 
         Directory.CreateDirectory(Path.GetDirectoryName(config.Paths.DataVhdx)!);
         await File.WriteAllTextAsync(config.Paths.DataVhdx, "user-docker-data");
+        Directory.CreateDirectory(config.Paths.Downloads);
+        await File.WriteAllTextAsync(Path.Combine(config.Paths.Downloads, "alpine-minirootfs.tar.gz"), "rootfs");
 
         MockProcessRunner runner = new();
-        runner.When(i => i.JoinedArguments == "--list --quiet", 0, stdout: "bare-docker\n");
+        runner.When(i => i.JoinedArguments == "--list --quiet", 0, stdout: "Eslinga-Marco\n");
 
         MaintenanceService maintenance = CreateMaintenanceService(runner, out _);
 
-        UninstallResult result = await maintenance.UninstallAsync(
-            config,
-            new UninstallOptions(DeleteDockerData: true, RemoveConfiguration: true));
+        UninstallResult firstResult;
+        using (FileStream _ = new(lockedLog, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            firstResult = await maintenance.UninstallAsync(
+                config,
+                new UninstallOptions(DeleteDockerData: false, DeleteBackups: false, RemoveConfiguration: false));
+        }
 
-        Assert.True(result.Succeeded, result.Message);
-        Assert.True(result.DataVhdxDeleted);
-        Assert.True(result.ConfigurationRemoved);
+        Assert.True(firstResult.Succeeded, firstResult.Message);
+        Assert.False(firstResult.DataVhdxDeleted);
+        Assert.False(firstResult.BackupsDeleted);
+        Assert.False(firstResult.ConfigurationRemoved);
+        Assert.False(Directory.Exists(externalDistroDir));
+        Assert.False(Directory.Exists(config.Paths.Downloads));
+        Assert.False(File.Exists(unlockedLog));
+        Assert.True(File.Exists(lockedLog)); // Best-effort skips open handles
+        Assert.True(Directory.Exists(customBackupsDir));
+        Assert.True(File.Exists(config.Paths.DataVhdx));
+        Assert.True(File.Exists(config.ConfigPath));
+
+        UninstallResult secondResult = await maintenance.UninstallAsync(
+            config,
+            new UninstallOptions(DeleteDockerData: true, DeleteBackups: true, RemoveConfiguration: true));
+
+        Assert.True(secondResult.Succeeded, secondResult.Message);
+        Assert.True(secondResult.DataVhdxDeleted);
+        Assert.True(secondResult.BackupsDeleted);
+        Assert.True(secondResult.ConfigurationRemoved);
         Assert.False(File.Exists(config.Paths.DataVhdx));
+        Assert.False(Directory.Exists(customBackupsDir));
+        Assert.False(Directory.Exists(customLogsDir));
         Assert.False(File.Exists(config.ConfigPath));
-        Assert.True(Directory.Exists(externalDistroDir));
     }
 
     private static MaintenanceService CreateMaintenanceService(

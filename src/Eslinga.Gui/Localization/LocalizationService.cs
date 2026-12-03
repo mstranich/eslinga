@@ -257,6 +257,9 @@ public sealed class LocalizationService : INotifyPropertyChanged
         ? "Confirmo que deseo desinstalar el entorno"
         : "I confirm I want to uninstall the environment";
     public string UninstallButton => IsSpanish ? "Desinstalar" : "Uninstall";
+    public string EngineGoToDangerZoneLink => IsSpanish
+        ? "¿Querés desinstalar Eslinga? Ir a Configuración → Danger Zone"
+        : "Want to uninstall Eslinga? Go to Settings → Danger Zone";
 
     public string OperationOutputTitle => IsSpanish ? "Progreso de la operación" : "Operation output";
     public string SystemLogsTitle => IsSpanish ? "Registros del sistema" : "System logs";
@@ -332,6 +335,48 @@ public sealed class LocalizationService : INotifyPropertyChanged
     public string ExitCloseUiOnlyButton => IsSpanish ? "Solo cerrar interfaz" : "Close UI only";
     public string ExitStopEngineButton => IsSpanish ? "Detener motor y salir" : "Stop engine and exit";
     public string ExitCancelButton => IsSpanish ? "Cancelar" : "Cancel";
+
+    // Settings Danger Zone & Uninstall modal
+    public string DangerZoneTitle => "Danger Zone";
+    public string DangerZoneUninstallTitle => IsSpanish ? "Desinstalar Eslinga" : "Uninstall Eslinga";
+    public string DangerZoneUninstallDesc => IsSpanish
+        ? "Elimina la distribución WSL 2, tareas programadas, reglas de red local, certificados y registros. Por defecto conserva data.vhdx y respaldos."
+        : "Removes the WSL 2 distribution, scheduled tasks, LAN rules, certificates, and logs. Preserves data.vhdx and backups by default.";
+    public string DangerZoneUninstallButton => IsSpanish ? "Desinstalar Eslinga" : "Uninstall Eslinga";
+
+    public string UninstallModalWindowTitle => IsSpanish ? "Desinstalar Eslinga" : "Uninstall Eslinga";
+    public string UninstallModalHeading => IsSpanish
+        ? "¿Seguro que querés desinstalar Eslinga?"
+        : "Are you sure you want to uninstall Eslinga?";
+    public string UninstallModalItemsHeader => IsSpanish
+        ? "Esta acción eliminará permanentemente:"
+        : "This action will permanently remove:";
+    public string UninstallModalItemTasksLan => IsSpanish
+        ? "• Tareas programadas de inicio y reglas de firewall / LAN"
+        : "• Startup scheduled tasks and firewall / LAN rules";
+    public string UninstallModalItemDistro => IsSpanish
+        ? "• Distribución WSL 2 y su carpeta física en disco"
+        : "• WSL 2 distribution and its directory on disk";
+    public string UninstallModalItemCertsLogsEnv => IsSpanish
+        ? "• Certificados TLS cliente, archivos de logs y variables de entorno"
+        : "• Client TLS certificates, log files, and environment variables";
+    public string UninstallModalDeleteDataCheckbox => IsSpanish
+        ? "Eliminar también datos de Docker (data.vhdx — imágenes y volúmenes)"
+        : "Also delete Docker data disk (data.vhdx — images and volumes)";
+    public string UninstallModalDeleteBackupsCheckbox => IsSpanish
+        ? "Eliminar también carpeta de respaldos (backups)"
+        : "Also delete backups folder (backups)";
+    public string UninstallModalRemoveConfigCheckbox => IsSpanish
+        ? "Eliminar archivo de configuración (config.json)"
+        : "Remove configuration file (config.json)";
+    public string UninstallModalConfirmCheckbox => IsSpanish
+        ? "Entiendo el impacto y confirmo que quiero desinstalar Eslinga"
+        : "I understand the impact and confirm I want to uninstall Eslinga";
+    public string UninstallModalCancelButton => IsSpanish ? "Cancelar" : "Cancel";
+    public string UninstallModalConfirmButton => IsSpanish ? "Sí, desinstalar Eslinga" : "Yes, uninstall Eslinga";
+    public string UninstallModalRunningStatus => IsSpanish
+        ? "Solicitando permisos vía Eslinga Gancho y desinstalando..."
+        : "Requesting permissions via Eslinga Gancho and uninstalling...";
 
     private void UpdateResolvedLanguage()
     {

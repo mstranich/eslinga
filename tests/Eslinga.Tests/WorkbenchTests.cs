@@ -649,12 +649,52 @@ public sealed class WorkbenchTests
         Assert.True(harness.Workbench.Containers.Logs.FilteredCount >= 2);
     }
 
+    [Fact]
+    public async Task SettingsDangerZone_UninstallDialogDefaultsAndGanchoOnlyExecution()
+    {
+        FakeDockerApiClient docker = new();
+        FakeGanchoIpcClient gancho = new() { Available = false };
+        FakeRelauncher relauncher = new()
+        {
+            OnLaunchGancho = () => gancho.Available = true
+        };
+        using var harness = CreateHarness(
+            isElevated: false,
+            docker,
+            ganchoClient: gancho,
+            relauncherOverride: relauncher);
+
+        UninstallConfirmationDialogViewModel dialogVm = new(harness.Workbench.Settings);
+        Assert.False(dialogVm.DeleteDockerData);
+        Assert.False(dialogVm.DeleteBackups);
+        Assert.True(dialogVm.RemoveConfiguration);
+        Assert.False(dialogVm.IsConfirmed);
+        Assert.False(dialogVm.CanUninstall);
+
+        dialogVm.DeleteDockerData = true;
+        dialogVm.IsConfirmed = true;
+        Assert.True(dialogVm.CanUninstall);
+
+        bool succeeded = await dialogVm.ExecuteAsync();
+
+        Assert.True(succeeded);
+        Assert.False(relauncher.CalledGuiRelaunch);
+        Assert.Equal(1, relauncher.GanchoLaunchCount);
+        Assert.Contains(gancho.SentRequests, r =>
+            r.Command == GanchoCommands.Uninstall &&
+            r.DeleteDockerData == true &&
+            r.DeleteBackups == false &&
+            r.RemoveConfiguration == true);
+        Assert.Contains(gancho.SentRequests, r => r.Command == GanchoCommands.Shutdown);
+    }
+
     private static TestHarness CreateHarness(
         bool isElevated,
         FakeDockerApiClient docker,
         FakeLanCoordinator? lanCoordinator = null,
         string? configPathOverride = null,
-        IGanchoIpcClient? ganchoClient = null)
+        IGanchoIpcClient? ganchoClient = null,
+        IElevationRelauncher? relauncherOverride = null)
     {
         string configPath = configPathOverride ?? @"C:\fake\etc\config.json";
         string etcDir = Path.GetDirectoryName(configPath) ?? @"C:\fake\etc";
@@ -668,7 +708,7 @@ public sealed class WorkbenchTests
         TestHarness harness = new();
         LocalizationService loc = new(AppLanguagePreference.English);
         FakeElevationService elevation = new(isElevated);
-        FakeRelauncher relauncher = new();
+        IElevationRelauncher relauncher = relauncherOverride ?? new FakeRelauncher();
         FakeDeElevatedLauncher launcher = new();
         harness.Launcher = launcher;
         EslingaLogger logger = new([]);
@@ -727,6 +767,7 @@ public sealed class WorkbenchTests
     {
         public string PipeName => "fake-wb-pipe";
         public bool Available { get; set; }
+        public List<GanchoRequest> SentRequests { get; } = [];
 
         public Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default) => Task.FromResult(Available);
 
@@ -737,6 +778,7 @@ public sealed class WorkbenchTests
                 throw new TimeoutException("Gancho pipe unavailable.");
             }
 
+            SentRequests.Add(request);
             GanchoStatusDto status = new(true, 4321, true, true, true, "192.168.1.40");
             return Task.FromResult(new GanchoResponse(Ok: true, ExitCode: 0, Message: "OK", Status: status));
         }
@@ -751,8 +793,22 @@ public sealed class WorkbenchTests
 
     private sealed class FakeRelauncher : IElevationRelauncher
     {
+        public bool CalledGuiRelaunch { get; private set; }
+        public int GanchoLaunchCount { get; private set; }
+        public Action? OnLaunchGancho { get; init; }
+
         public ElevationRelaunchResult TryRelaunchElevated(string elevatedAction, string? configPath = null)
-            => new(ElevationRelaunchStatus.Launched);
+        {
+            CalledGuiRelaunch = true;
+            return new(ElevationRelaunchStatus.Launched);
+        }
+
+        public ElevationRelaunchResult TryLaunchGanchoElevated(string? configPath = null)
+        {
+            GanchoLaunchCount++;
+            OnLaunchGancho?.Invoke();
+            return new(ElevationRelaunchStatus.Launched);
+        }
     }
 
     private sealed class FakeDeElevatedLauncher : IDeElevatedProcessLauncher

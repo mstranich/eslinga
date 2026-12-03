@@ -19,6 +19,7 @@ public static class GanchoCommands
     public const string ToggleAutostart = "toggle-autostart";
     public const string Update = "update";
     public const string Install = "install";
+    public const string Uninstall = "uninstall";
     public const string Shutdown = "shutdown-gancho";
 
     private static readonly HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase)
@@ -34,6 +35,7 @@ public static class GanchoCommands
         ToggleAutostart,
         Update,
         Install,
+        Uninstall,
         Shutdown
     };
 
@@ -46,7 +48,10 @@ public sealed record GanchoRequest(
     [property: JsonPropertyName("boolArg")] bool? BoolArg = null,
     [property: JsonPropertyName("force")] bool Force = false,
     [property: JsonPropertyName("createBackup")] bool CreateBackup = true,
-    [property: JsonPropertyName("configPath")] string? ConfigPath = null);
+    [property: JsonPropertyName("configPath")] string? ConfigPath = null,
+    [property: JsonPropertyName("deleteDockerData")] bool DeleteDockerData = false,
+    [property: JsonPropertyName("deleteBackups")] bool DeleteBackups = false,
+    [property: JsonPropertyName("removeConfiguration")] bool RemoveConfiguration = false);
 
 public sealed record GanchoLanBindingDto(
     [property: JsonPropertyName("publicPort")] int PublicPort,

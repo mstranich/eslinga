@@ -64,6 +64,17 @@ public partial class MainWindow : Window
         }
     }
 
+    public void OpenSettingsDangerZone()
+    {
+        if (_vm is null)
+        {
+            return;
+        }
+
+        _vm.SelectTabByName("settings");
+        SettingsTabView.ScrollToDangerZone();
+    }
+
     private void OnMinimizeToTrayClick(object? sender, RoutedEventArgs e) => Close();
 
     private async void OnEngineStartClick(object? sender, RoutedEventArgs e)

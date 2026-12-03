@@ -1,0 +1,101 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wb="using:Eslinga.Gui.UI.Workbench"
+        x:Class="Eslinga.Gui.UI.Workbench.UninstallConfirmationDialog"
+        x:DataType="wb:UninstallConfirmationDialogViewModel"
+        Title="{Binding L.UninstallModalWindowTitle}"
+        Width="520"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+  <Border Padding="20">
+    <StackPanel Spacing="14">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding L.UninstallModalHeading}"
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   Foreground="#DC2626" />
+        <TextBlock Text="{Binding L.UninstallModalItemsHeader}"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   Opacity="0.9" />
+        <Border Padding="10"
+                CornerRadius="6"
+                BorderThickness="1"
+                BorderBrush="#40EF4444"
+                Background="#10EF4444">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{Binding L.UninstallModalItemTasksLan}" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding L.UninstallModalItemDistro}" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding L.UninstallModalItemCertsLogsEnv}" FontSize="12" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <StackPanel Spacing="8">
+        <CheckBox IsChecked="{Binding DeleteDockerData}"
+                  IsEnabled="{Binding IsIdle}"
+                  FontSize="12"
+                  Content="{Binding L.UninstallModalDeleteDataCheckbox}" />
+        <CheckBox IsChecked="{Binding DeleteBackups}"
+                  IsEnabled="{Binding IsIdle}"
+                  FontSize="12"
+                  Content="{Binding L.UninstallModalDeleteBackupsCheckbox}" />
+        <CheckBox IsChecked="{Binding RemoveConfiguration}"
+                  IsEnabled="{Binding IsIdle}"
+                  FontSize="12"
+                  Content="{Binding L.UninstallModalRemoveConfigCheckbox}" />
+      </StackPanel>
+
+      <Border Padding="10"
+              CornerRadius="6"
+              BorderThickness="1"
+              BorderBrush="#60EF4444"
+              Background="#14EF4444">
+        <CheckBox IsChecked="{Binding IsConfirmed}"
+                  IsEnabled="{Binding IsIdle}"
+                  FontSize="12"
+                  FontWeight="SemiBold"
+                  Content="{Binding L.UninstallModalConfirmCheckbox}" />
+      </Border>
+
+      <StackPanel IsVisible="{Binding IsRunning}" Spacing="6">
+        <ProgressBar IsIndeterminate="True" Height="4" />
+        <TextBlock Text="{Binding L.UninstallModalRunningStatus}"
+                   FontSize="12"
+                   Opacity="0.85"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <Border IsVisible="{Binding HasError}"
+              Padding="10"
+              CornerRadius="6"
+              BorderThickness="1"
+              BorderBrush="#EF4444"
+              Background="#18EF4444">
+        <TextBlock Text="{Binding ErrorMessage}"
+                   FontSize="12"
+                   Foreground="#DC2626"
+                   TextWrapping="Wrap" />
+      </Border>
+
+      <StackPanel Orientation="Horizontal"
+                  HorizontalAlignment="Right"
+                  Spacing="8"
+                  Margin="0,4,0,0">
+        <Button Content="{Binding L.UninstallModalCancelButton}"
+                IsEnabled="{Binding IsIdle}"
+                Click="OnCancelClick"
+                Padding="14,7" />
+        <Button Content="{Binding L.UninstallModalConfirmButton}"
+                IsEnabled="{Binding CanUninstall}"
+                Background="#DC2626"
+                Foreground="White"
+                FontWeight="SemiBold"
+                Click="OnConfirmUninstallClick"
+                Padding="14,7" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

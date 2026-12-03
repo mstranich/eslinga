@@ -275,6 +275,7 @@ public sealed class App : Application
             }
 
             _mainWindowVm = WorkbenchFactory();
+            _mainWindowVm.Settings.UninstallCompleted += () => Dispatcher.UIThread.Post(HandleUninstallCompleted);
             _mainWindow = new MainWindow();
             _mainWindow.AttachViewModel(_mainWindowVm);
             _mainWindow.Closed += (_, _) =>
@@ -344,6 +345,33 @@ public sealed class App : Application
         {
             _isExitDialogOpen = false;
         }
+    }
+
+    private void HandleUninstallCompleted()
+    {
+        if (_mainWindow is not null)
+        {
+            _mainWindow.Close();
+            _mainWindow = null;
+            _mainWindowVm = null;
+        }
+
+        if (_flyoutWindow is not null)
+        {
+            _flyoutWindow.Close();
+            _flyoutWindow = null;
+        }
+
+        if (_trayIcon is not null)
+        {
+            _trayIcon.IsVisible = false;
+            TrayIcon.SetIcons(this, null);
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
+
+        NeedsFirstRunWizard = true;
+        OpenFirstRunWizard();
     }
 
     private void ShutdownApplication()

@@ -30,7 +30,6 @@ public sealed class FirstRunWizardViewModel : INotifyPropertyChanged
 
     private readonly ConfigStore _configStore;
     private readonly IInstallService _installService;
-    private readonly IElevationService? _elevationService;
     private readonly IElevationRelauncher? _elevationRelauncher;
     private readonly IGanchoIpcClient? _ganchoClient;
     private readonly Action<Action> _uiPost;
@@ -78,7 +77,7 @@ public sealed class FirstRunWizardViewModel : INotifyPropertyChanged
     {
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         _installService = installService ?? throw new ArgumentNullException(nameof(installService));
-        _elevationService = elevationService;
+        _ = elevationService;
         _elevationRelauncher = elevationRelauncher;
         _ganchoClient = ganchoClient;
         _uiPost = uiPost ?? (action => action());
@@ -88,6 +87,10 @@ public sealed class FirstRunWizardViewModel : INotifyPropertyChanged
             : Path.GetFullPath(defaultRuntimeDirectory);
 
         SyncSubPathsFromRuntime();
+        if (string.IsNullOrWhiteSpace(defaultRuntimeDirectory))
+        {
+            TryPreloadPreservedConfig();
+        }
         _ = CheckDependenciesAsync();
     }
 
@@ -600,50 +603,29 @@ public sealed class FirstRunWizardViewModel : INotifyPropertyChanged
             await _configStore.SaveAtomicAsync(locations.ConfigPath, customConfig, cancellationToken).ConfigureAwait(false);
             wroteConfigBeforeElevation = !existedBefore;
 
-            if (_elevationService is not null && !_elevationService.IsElevated() && _ganchoClient is not null)
+            if (_ganchoClient is not null)
             {
-                bool ganchoReady = await _ganchoClient.IsAvailableAsync(cancellationToken).ConfigureAwait(false);
-                if (!ganchoReady)
+                _uiPost(() => StatusMessage = "Solicitando permisos de administrador para Eslinga Gancho (UAC)...");
+                GanchoEnsureResult ensure = await GanchoSessionHelper.EnsureGanchoAvailableAsync(
+                    _ganchoClient,
+                    _elevationRelauncher,
+                    locations.ConfigPath,
+                    "Se canceló la solicitud de permisos de administrador (UAC). Aceptá el UAC para completar la instalación.",
+                    "Eslinga Gancho no respondió a tiempo tras iniciar con UAC.",
+                    TimeSpan.FromSeconds(15),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!ensure.IsReady)
                 {
-                    _uiPost(() => StatusMessage = "Solicitando permisos de administrador para Eslinga Gancho (UAC)...");
-                    ElevationRelaunchResult? launch = _elevationRelauncher?.TryLaunchGanchoElevated(locations.ConfigPath);
-                    if (launch?.Status != ElevationRelaunchStatus.Launched)
+                    TryDeleteNewlyCreatedConfig(wroteConfigBeforeElevation, savedConfigPath);
+                    _uiPost(() =>
                     {
-                        TryDeleteNewlyCreatedConfig(wroteConfigBeforeElevation, savedConfigPath);
-                        _uiPost(() =>
-                        {
-                            IsInstalling = false;
-                            IsProgressIndeterminate = false;
-                            StatusMessage = string.Empty;
-                            ErrorMessage = launch?.Status == ElevationRelaunchStatus.Cancelled
-                                ? "Se canceló la solicitud de permisos de administrador (UAC). Aceptá el UAC para completar la instalación."
-                                : launch?.ErrorMessage ?? "No se pudo iniciar eslinga-gancho.exe con permisos de administrador.";
-                        });
-                        return;
-                    }
-
-                    for (int attempt = 0; attempt < 25; attempt++)
-                    {
-                        await Task.Delay(400, cancellationToken).ConfigureAwait(false);
-                        if (await _ganchoClient.IsAvailableAsync(cancellationToken).ConfigureAwait(false))
-                        {
-                            ganchoReady = true;
-                            break;
-                        }
-                    }
-
-                    if (!ganchoReady)
-                    {
-                        TryDeleteNewlyCreatedConfig(wroteConfigBeforeElevation, savedConfigPath);
-                        _uiPost(() =>
-                        {
-                            IsInstalling = false;
-                            IsProgressIndeterminate = false;
-                            StatusMessage = string.Empty;
-                            ErrorMessage = "Eslinga Gancho no respondió a tiempo tras iniciar con UAC.";
-                        });
-                        return;
-                    }
+                        IsInstalling = false;
+                        IsProgressIndeterminate = false;
+                        StatusMessage = string.Empty;
+                        ErrorMessage = ensure.ErrorMessage ?? "No se pudo iniciar eslinga-gancho.exe con permisos de administrador.";
+                    });
+                    return;
                 }
 
                 _uiPost(() => StatusMessage = "Instalando entorno Docker en WSL 2 vía Eslinga Gancho (puede tardar unos minutos)...");
@@ -731,6 +713,61 @@ public sealed class FirstRunWizardViewModel : INotifyPropertyChanged
                 ErrorMessage = ex.Message;
                 StatusMessage = string.Empty;
             });
+        }
+    }
+
+    private void TryPreloadPreservedConfig()
+    {
+        try
+        {
+            string appDataBase = PathResolver.GetDefaultAppDataDirectory();
+            ConfigLocations locations = PathResolver.ResolveConfigLocations(workspaceBaseOverride: appDataBase);
+            if (!File.Exists(locations.ConfigPath))
+            {
+                return;
+            }
+
+            ConfigLoadResult loaded = _configStore.LoadOrDefault(locations.ConfigPath, locations.DefaultConfigPath);
+            if (!loaded.LoadedFromUserFile)
+            {
+                return;
+            }
+
+            _distributionName = string.IsNullOrWhiteSpace(loaded.Config.DistributionName)
+                ? _distributionName
+                : loaded.Config.DistributionName;
+            _distributionDirectory = loaded.Paths.DistributionDirectory;
+            _downloadsDirectory = loaded.Paths.Downloads;
+            _logsDirectory = loaded.Paths.Logs;
+            _backupsDirectory = loaded.Paths.Backups;
+            _clientCertificatesDirectory = loaded.Paths.ClientCertificates;
+
+            string? runtimeParent = Path.GetDirectoryName(loaded.Paths.DistributionDirectory);
+            if (!string.IsNullOrWhiteSpace(runtimeParent))
+            {
+                _runtimeDirectory = runtimeParent;
+            }
+
+            _subPathsEditedManually = true;
+            _maximumSizeGB = loaded.Config.Storage.MaximumSizeGB;
+            if (!string.IsNullOrWhiteSpace(loaded.Paths.DataVhdx) && File.Exists(loaded.Paths.DataVhdx))
+            {
+                _useExistingBackup = true;
+                _backupVhdxPath = loaded.Paths.DataVhdx;
+            }
+
+            _installWithWinget = loaded.Config.WindowsCli.InstallWithWinget;
+            _setEnvironmentVariables = loaded.Config.WindowsCli.SetEnvironmentVariables;
+            if (!string.IsNullOrWhiteSpace(loaded.Config.Alpine.Mirror))
+            {
+                _alpineMirror = loaded.Config.Alpine.Mirror;
+            }
+            _alpineChannelIndex = string.Equals(loaded.Config.Alpine.ReleaseChannel, "edge", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            _alpineArchIndex = string.Equals(loaded.Config.Alpine.Architecture, "aarch64", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        }
+        catch
+        {
+            // Keep default values if preserved config cannot be read.
         }
     }
 

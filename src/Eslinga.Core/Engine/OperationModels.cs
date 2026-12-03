@@ -71,6 +71,7 @@ public sealed record UpdateResult(
 
 public sealed record UninstallOptions(
     bool DeleteDockerData = false,
+    bool DeleteBackups = false,
     bool RemoveConfiguration = false,
     bool NonInteractive = false,
     Func<string, bool>? ConfirmDeleteDockerData = null);
@@ -79,4 +80,5 @@ public sealed record UninstallResult(
     bool Succeeded,
     string Message,
     bool DataVhdxDeleted = false,
+    bool BackupsDeleted = false,
     bool ConfigurationRemoved = false);

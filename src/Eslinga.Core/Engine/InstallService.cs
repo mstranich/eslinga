@@ -178,6 +178,8 @@ public sealed partial class InstallService : IInstallService
                     .ConfigureAwait(false);
             }
 
+            TryDeleteFile(downloadPath);
+
             string mirror = config.Alpine.Mirror.TrimEnd('/');
             string branch = release.Branch;
             await _wsl.RunScriptAsync(config.DistributionName, BuildAlpineProvisionScript(mirror, branch), cancellationToken: cancellationToken)

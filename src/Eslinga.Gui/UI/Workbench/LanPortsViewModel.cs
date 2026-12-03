@@ -238,11 +238,18 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
 
     public async Task ResyncAsync(CancellationToken cancellationToken = default)
     {
-        if (_trayVm.GanchoClient is { } gancho && await gancho.IsAvailableAsync(cancellationToken).ConfigureAwait(false))
+        if (_trayVm.GanchoClient is { } gancho)
         {
             _uiPost(() => { IsBusy = true; StatusMessage = null; });
             try
             {
+                Security.GanchoEnsureResult ensure = await _trayVm.EnsureGanchoAsync(cancellationToken).ConfigureAwait(false);
+                if (!ensure.IsReady)
+                {
+                    _uiPost(() => StatusMessage = ensure.ErrorMessage ?? L.StatusUacFailed);
+                    return;
+                }
+
                 GanchoResponse resp = await gancho
                     .SendAsync(new GanchoRequest(GanchoCommands.LanResync, ConfigPath: _getConfig().ConfigPath), TimeSpan.FromSeconds(15), cancellationToken)
                     .ConfigureAwait(false);
@@ -273,7 +280,7 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
 
         if (!_trayVm.ShowAdminBadge)
         {
-            _trayVm.RequestElevationForAction("lan-resync");
+            _uiPost(() => StatusMessage = L.StatusUacFailed);
             return;
         }
 
@@ -302,11 +309,18 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
 
     public async Task ClearRulesAsync(CancellationToken cancellationToken = default)
     {
-        if (_trayVm.GanchoClient is { } gancho && await gancho.IsAvailableAsync(cancellationToken).ConfigureAwait(false))
+        if (_trayVm.GanchoClient is { } gancho)
         {
             _uiPost(() => { IsBusy = true; StatusMessage = null; });
             try
             {
+                Security.GanchoEnsureResult ensure = await _trayVm.EnsureGanchoAsync(cancellationToken).ConfigureAwait(false);
+                if (!ensure.IsReady)
+                {
+                    _uiPost(() => StatusMessage = ensure.ErrorMessage ?? L.StatusUacFailed);
+                    return;
+                }
+
                 GanchoResponse resp = await gancho
                     .SendAsync(new GanchoRequest(GanchoCommands.LanClear, ConfigPath: _getConfig().ConfigPath), TimeSpan.FromSeconds(15), cancellationToken)
                     .ConfigureAwait(false);
@@ -337,7 +351,7 @@ public sealed class LanPortsViewModel : INotifyPropertyChanged, IDisposable
 
         if (!_trayVm.ShowAdminBadge)
         {
-            _trayVm.RequestElevationForAction("lan-clear");
+            _uiPost(() => StatusMessage = L.StatusUacFailed);
             return;
         }
 
