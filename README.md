@@ -60,6 +60,19 @@ The system rootfs and Docker data are stored in separate virtual disks inside `r
 
 ---
 
+## Install with Scoop
+
+```powershell
+scoop bucket add eslinga https://github.com/mstranich/eslinga
+scoop install eslinga
+```
+
+Scoop installs `eslinga.exe` and `eslinga-gui.exe` to your `PATH` and adds an **Eslinga** Start Menu shortcut. All persistent data (`config.json`, the WSL 2 distribution, `data.vhdx`, certificates, backups, and logs) is stored in `%LOCALAPPDATA%\Eslinga`, outside Scoop's directory, so `scoop update eslinga` preserves your installation.
+
+Alternatively, download `eslinga-<version>-win-x64.zip` from [GitHub Releases](https://github.com/mstranich/eslinga/releases) and extract it anywhere.
+
+---
+
 ## Requirements
 
 - **Windows 11 (x64)** with hardware virtualization enabled.
@@ -225,3 +238,9 @@ These external clients work out of the box using the `DOCKER_HOST`, `DOCKER_TLS_
 - `/etc/wsl.conf` configures `automount.root=/` inside the managed distro so Compose bind mounts (e.g. `D:\projects\app\data` → `/d/projects/app/data`) work seamlessly.
 - Global WSL 2 VM limits (memory, processors, swap) belong in `%USERPROFILE%\.wslconfig`.
 - After running `wsl --shutdown`, start the engine with `eslinga.exe start` (or from the Eslinga GUI/Tray) rather than launching the WSL distro directly, so `data.vhdx` is attached and mounted before `dockerd` starts.
+
+---
+
+## License
+
+MIT License © 2026 Maximiliano Stranich. See [LICENSE](LICENSE).

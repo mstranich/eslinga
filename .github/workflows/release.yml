@@ -1,0 +1,108 @@
+name: Release
+
+# A tag v<version> builds the win-x64 portable bundle, publishes the GitHub release, and updates
+# the Scoop bucket manifest. Tags with a suffix (e.g. v0.1.0-beta.1) are prereleases: no Scoop update.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet build Eslinga.sln -c Release
+      - run: dotnet test Eslinga.sln -c Release --no-build
+
+  package:
+    needs: tests
+    timeout-minutes: 30
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Publish win-x64 portable bundle
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          .\scripts\publish-portable.ps1 -OutputDir out -Version $version
+      - name: Smoke test
+        run: |
+          & .\out\eslinga.exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "Smoke test failed with exit code $LASTEXITCODE"
+          }
+      - name: Package zip
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $archive = "eslinga-$version-win-x64.zip"
+          Compress-Archive -Path "out\*" -DestinationPath $archive -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-x64
+          path: eslinga-*-win-x64.zip
+          retention-days: 1
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      stable: ${{ steps.kind.outputs.stable }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - id: kind
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          case "$VERSION" in *-*) echo "stable=false" >> "$GITHUB_OUTPUT";; *) echo "stable=true" >> "$GITHUB_OUTPUT";; esac
+      - name: Checksums
+        run: cd assets && sha256sum eslinga-* > SHA256SUMS && cat SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""; [ "${{ steps.kind.outputs.stable }}" = false ] && prerelease="--prerelease"
+          gh release create "$GITHUB_REF_NAME" assets/* $prerelease --verify-tag --generate-notes \
+            --title "Eslinga $VERSION"
+
+  scoop:
+    needs: release
+    if: needs.release.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Update bucket/eslinga.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          gh release download "$GITHUB_REF_NAME" -p SHA256SUMS
+          hash=$(grep " eslinga-$VERSION-win-x64.zip$" SHA256SUMS | cut -d' ' -f1)
+          url="https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME/eslinga-$VERSION-win-x64.zip"
+          jq --arg v "$VERSION" --arg u "$url" --arg h "$hash" \
+            '.version = $v | .architecture."64bit".url = $u | .architecture."64bit".hash = $h' \
+            bucket/eslinga.json > bucket/eslinga.json.new
+          mv bucket/eslinga.json.new bucket/eslinga.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "scoop: Eslinga $VERSION" && git push origin main

@@ -1,5 +1,6 @@
 param(
-    [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\eslinga-win-x64')
+    [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist\eslinga-win-x64'),
+    [string]$Version = ''
 )
 
 Set-StrictMode -Version Latest
@@ -20,10 +21,20 @@ $projects = @(
 foreach ($proj in $projects) {
     $fullProj = Join-Path $repoRoot $proj
     Write-Host "Publishing $proj -> $OutputDir"
-    & dotnet publish $fullProj -p:PublishProfile=win-x64-portable -o $OutputDir
+    $publishArgs = @($fullProj, '-p:PublishProfile=win-x64-portable', '-o', $OutputDir)
+    if (-not [string]::IsNullOrWhiteSpace($Version)) {
+        $publishArgs += "-p:Version=$Version"
+    }
+    & dotnet publish @publishArgs
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish failed for $proj with exit code $LASTEXITCODE"
     }
+}
+
+Get-ChildItem $OutputDir -Filter '*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+$licensePath = Join-Path $repoRoot 'LICENSE'
+if (Test-Path $licensePath) {
+    Copy-Item $licensePath -Destination (Join-Path $OutputDir 'LICENSE') -Force
 }
 
 Write-Host "Portable bundle ready in: $OutputDir"

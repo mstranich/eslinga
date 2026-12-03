@@ -1,0 +1,35 @@
+{
+  "version": "0.1.0",
+  "description": "Lightweight, portable Docker Engine manager for Windows 11 + WSL 2 (Alpine Linux) without Docker Desktop.",
+  "homepage": "https://github.com/mstranich/eslinga",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/mstranich/eslinga/releases/download/v0.1.0/eslinga-0.1.0-win-x64.zip",
+      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "bin": [
+    "eslinga.exe",
+    "eslinga-gui.exe"
+  ],
+  "shortcuts": [
+    [
+      "eslinga-gui.exe",
+      "Eslinga"
+    ]
+  ],
+  "notes": "Eslinga stores its configuration, WSL distro, data.vhdx, certs, backups, and logs in %LOCALAPPDATA%\\Eslinga, outside the Scoop directory.",
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/mstranich/eslinga/releases/download/v$version/eslinga-$version-win-x64.zip"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS",
+      "regex": "$sha256\\s+$basename"
+    }
+  }
+}
