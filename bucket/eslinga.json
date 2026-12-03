@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/mstranich/eslinga/releases/download/v0.1.0/eslinga-0.1.0-win-x64.zip",
-      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      "hash": "75d4867c5bff79ceb6216b392e24e0f6cb118e79da2d3c3d52b1325fe79895f3"
     }
   },
   "bin": [
