@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Configuration\config.default.json" LogicalName="Eslinga.Core.Configuration.config.default.json" />
     <InternalsVisibleTo Include="Eslinga.Tests" />
   </ItemGroup>
 </Project>

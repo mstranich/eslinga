@@ -5,6 +5,7 @@
     <AssemblyName>eslinga-gancho</AssemblyName>
     <RootNamespace>Eslinga.Gancho</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Eslinga.Gui\Assets\eslinga-icon.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>

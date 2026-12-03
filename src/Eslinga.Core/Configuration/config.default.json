@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "distributionName": "eslinga-marco",
+  "distributionName": "Eslinga-Marco",
   "paths": {
-    "distributionDirectory": "../runtime/eslinga-marco",
+    "distributionDirectory": "../runtime/Eslinga-Marco",
     "dataVhdx": "../runtime/data.vhdx",
     "downloads": "../runtime/downloads",
     "logs": "../runtime/logs",

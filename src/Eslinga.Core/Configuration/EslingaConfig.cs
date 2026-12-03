@@ -11,7 +11,7 @@ public sealed class EslingaConfig
     public int SchemaVersion { get; init; } = 1;
 
     [JsonPropertyName("distributionName")]
-    public string DistributionName { get; init; } = "eslinga-marco";
+    public string DistributionName { get; init; } = "Eslinga-Marco";
 
     [JsonPropertyName("paths")]
     public PathsConfig Paths { get; init; } = new();
@@ -40,7 +40,7 @@ public sealed class EslingaConfig
 public sealed class PathsConfig
 {
     [JsonPropertyName("distributionDirectory")]
-    public string DistributionDirectory { get; init; } = "../runtime/eslinga-marco";
+    public string DistributionDirectory { get; init; } = "../runtime/Eslinga-Marco";
 
     [JsonPropertyName("dataVhdx")]
     public string DataVhdx { get; init; } = "../runtime/data.vhdx";

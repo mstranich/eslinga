@@ -29,7 +29,7 @@ public sealed class InstallServiceTests : IDisposable
     {
         ConfigLocations locations = PathResolver.ResolveConfigLocations(workspaceBaseOverride: _tempRoot);
         MockProcessRunner runner = new();
-        runner.When(i => i.JoinedArguments == "--list --quiet", 0, stdout: "eslinga-marco\n");
+        runner.When(i => i.JoinedArguments == "--list --quiet", 0, stdout: "Eslinga-Marco\n");
 
         InstallService service = CreateInstallService(runner, new StubAlpineClient("stub-rootfs"u8.ToArray()), out _);
 
@@ -100,7 +100,7 @@ public sealed class InstallServiceTests : IDisposable
 
         MockProcessRunner runner = new();
         runner.When(i => i.JoinedArguments == "--list --quiet", _ =>
-            new(0, distroImported ? "eslinga-marco\n" : string.Empty, string.Empty, TimeSpan.Zero, false));
+            new(0, distroImported ? "Eslinga-Marco\n" : string.Empty, string.Empty, TimeSpan.Zero, false));
         runner.When(i => i.FileName == "wsl.exe" && i.JoinedArguments.Contains("--import", StringComparison.Ordinal), _ =>
         {
             distroImported = true;
@@ -125,7 +125,7 @@ public sealed class InstallServiceTests : IDisposable
 
         Assert.True(result.Succeeded, result.Message);
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal("eslinga-marco", result.DistributionName);
+        Assert.Equal("Eslinga-Marco", result.DistributionName);
         Assert.Equal("1", env.UserVars["COMPOSE_CONVERT_WINDOWS_PATHS"]);
         Assert.Equal("tcp://127.0.0.1:2376", env.UserVars["DOCKER_HOST"]);
         Assert.Equal("existing-docker-data", await File.ReadAllTextAsync(existingVhdx));

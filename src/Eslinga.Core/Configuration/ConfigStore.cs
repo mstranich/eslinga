@@ -185,25 +185,43 @@ public sealed class ConfigStore
             LoadedFromUserFile: loadedFromUserFile);
     }
 
+    private const string EmbeddedDefaultConfigResourceName = "Eslinga.Core.Configuration.config.default.json";
+
     private static JsonObject LoadDefaultsObject(string defaultConfigPath)
     {
-        if (File.Exists(defaultConfigPath))
+        if (!string.IsNullOrWhiteSpace(defaultConfigPath) && File.Exists(defaultConfigPath))
         {
             string rawDefaults = File.ReadAllText(defaultConfigPath, Encoding.UTF8);
             if (JsonNode.Parse(rawDefaults, documentOptions: ParseDocumentOptions) is JsonObject parsedDefaults)
             {
-                JsonNode? fallbackNode = JsonSerializer.SerializeToNode(EslingaConfig.CreateDefault(), EslingaJsonContext.Default.EslingaConfig);
-                if (fallbackNode is JsonObject fallbackObj)
-                {
-                    MergeMissingDefaults(parsedDefaults, fallbackObj);
-                }
+                return MergeWithCodeFallback(parsedDefaults);
+            }
+        }
 
-                return parsedDefaults;
+        using Stream? embeddedStream = typeof(ConfigStore).Assembly.GetManifestResourceStream(EmbeddedDefaultConfigResourceName);
+        if (embeddedStream is not null)
+        {
+            using StreamReader reader = new(embeddedStream, Encoding.UTF8);
+            string rawEmbedded = reader.ReadToEnd();
+            if (JsonNode.Parse(rawEmbedded, documentOptions: ParseDocumentOptions) is JsonObject parsedEmbedded)
+            {
+                return MergeWithCodeFallback(parsedEmbedded);
             }
         }
 
         JsonNode? defaultNode = JsonSerializer.SerializeToNode(EslingaConfig.CreateDefault(), EslingaJsonContext.Default.EslingaConfig);
         return defaultNode as JsonObject ?? new JsonObject();
+    }
+
+    private static JsonObject MergeWithCodeFallback(JsonObject parsedDefaults)
+    {
+        JsonNode? fallbackNode = JsonSerializer.SerializeToNode(EslingaConfig.CreateDefault(), EslingaJsonContext.Default.EslingaConfig);
+        if (fallbackNode is JsonObject fallbackObj)
+        {
+            MergeMissingDefaults(parsedDefaults, fallbackObj);
+        }
+
+        return parsedDefaults;
     }
 
     private static void MergeMissingDefaults(JsonObject target, JsonObject defaults)

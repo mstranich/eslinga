@@ -150,6 +150,14 @@ internal sealed class AvaloniaGuiShellHost
 
         App.StartupViewModel = viewModel;
         App.StartInTray = _startInTray;
+        App.NeedsFirstRunWizard = !_config.LoadedFromUserFile;
+        App.FirstRunWizardFactory = () => new FirstRunWizardViewModel(
+            configStore,
+            installService,
+            PostToUi,
+            elevationService: _elevationService,
+            elevationRelauncher: relauncher,
+            ganchoClient: ganchoClient);
         App.WorkbenchFactory = () =>
         {
             ContainersViewModel containersVm = new(

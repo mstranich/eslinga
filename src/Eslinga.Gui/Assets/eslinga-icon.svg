@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Eslinga">
+  <g id="badge">
+    <rect x="2" y="2" width="28" height="28" rx="5" fill="#1E293B" />
+  </g>
+
+  <g id="sling-mark" fill="none" stroke="#F1F5F9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Hook ring -->
+    <rect x="14" y="5" width="4" height="4" rx="1.2" stroke-width="1.6" />
+    <!-- Apex stem -->
+    <line x1="16" y1="9" x2="16" y2="12" stroke-width="1.6" />
+    <!-- Left and right rigging slings -->
+    <line x1="16" y1="12" x2="10" y2="19" stroke-width="2.1" />
+    <line x1="16" y1="12" x2="22" y2="19" stroke-width="2.1" />
+    <!-- Container base bar -->
+    <rect x="7.5" y="18.5" width="17" height="6" rx="1.2" fill="#F1F5F9" stroke="none" />
+  </g>
+</svg>

@@ -77,7 +77,7 @@ public sealed class ConfigurationTests : IDisposable
         ConfigLoadResult result = store.LoadOrDefault(missingPath);
 
         Assert.False(result.LoadedFromUserFile);
-        Assert.Equal("eslinga-marco", result.Config.DistributionName);
+        Assert.Equal("Eslinga-Marco", result.Config.DistributionName);
         Assert.Equal("Eslinga Gancho", result.Config.StartupTask.Name);
         Assert.Equal(string.Empty, result.Config.LanExposure.TaskName);
         Assert.Equal("Eslinga - LAN exposure", result.Config.LanExposure.RuleNamePrefix);
@@ -179,21 +179,21 @@ public sealed class ConfigurationTests : IDisposable
     }
 
     [Fact]
-    public void LoadRepoDefaultConfig_SucceedsAgainstRepositoryFile()
+    public void LoadEmbeddedDefaultConfig_SucceedsWithoutExternalDefaultFile()
     {
-        string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-        string defaultPath = Path.Combine(repoRoot, "etc", "config.default.json");
-        Assert.True(File.Exists(defaultPath), $"Expected repo default config at {defaultPath}");
+        string tempWorkspace = Path.Combine(_tempRoot, "embedded-defaults");
+        string etcDir = Path.Combine(tempWorkspace, "etc");
+        string missingUserPath = Path.Combine(etcDir, "config.json");
 
-        string missingUserPath = Path.Combine(Path.GetDirectoryName(defaultPath)!, $"nonexistent-{Guid.NewGuid():N}.json");
         ConfigStore store = new();
-        ConfigLoadResult result = store.LoadOrDefault(missingUserPath, defaultPath);
+        ConfigLoadResult result = store.LoadOrDefault(missingUserPath);
 
+        Assert.False(result.LoadedFromUserFile);
         Assert.Equal(1, result.Config.SchemaVersion);
-        Assert.Equal("eslinga-marco", result.Config.DistributionName);
+        Assert.Equal("Eslinga-Marco", result.Config.DistributionName);
         Assert.Equal("Eslinga Gancho", result.Config.StartupTask.Name);
         Assert.Equal(string.Empty, result.Config.LanExposure.TaskName);
         Assert.Equal("Eslinga - LAN exposure", result.Config.LanExposure.RuleNamePrefix);
-        Assert.Equal(Path.GetFullPath(Path.Combine(repoRoot, "runtime", "data.vhdx")), result.Paths.DataVhdx);
+        Assert.Equal(Path.GetFullPath(Path.Combine(tempWorkspace, "runtime", "data.vhdx")), result.Paths.DataVhdx);
     }
 }

@@ -1,0 +1,360 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:Eslinga.Gui.UI"
+        x:Class="Eslinga.Gui.UI.FirstRunWizardWindow"
+        x:DataType="ui:FirstRunWizardViewModel"
+        Title="Eslinga — Configuración inicial"
+        Width="660"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True">
+  <StackPanel>
+    <!-- Stepper Header -->
+    <Border Padding="24,18,24,14"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,*,*">
+        <Border Grid.Column="0"
+                Margin="0,0,6,0"
+                Padding="10,7"
+                CornerRadius="6"
+                BorderThickness="1.5"
+                BorderBrush="{Binding Step1BorderBrush}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Border Width="20" Height="20" CornerRadius="10" Background="{Binding Step1BadgeBackground}">
+              <TextBlock Text="1" FontWeight="Bold" FontSize="11" Foreground="{Binding Step1BadgeForeground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="Rutas de runtime" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1"
+                Margin="3,0,3,0"
+                Padding="10,7"
+                CornerRadius="6"
+                BorderThickness="1.5"
+                BorderBrush="{Binding Step2BorderBrush}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Border Width="20" Height="20" CornerRadius="10" Background="{Binding Step2BadgeBackground}">
+              <TextBlock Text="2" FontWeight="Bold" FontSize="11" Foreground="{Binding Step2BadgeForeground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="Disco data.vhdx" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2"
+                Margin="6,0,0,0"
+                Padding="10,7"
+                CornerRadius="6"
+                BorderThickness="1.5"
+                BorderBrush="{Binding Step3BorderBrush}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Border Width="20" Height="20" CornerRadius="10" Background="{Binding Step3BadgeBackground}">
+              <TextBlock Text="3" FontWeight="Bold" FontSize="11" Foreground="{Binding Step3BadgeForeground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="Motor y CLI" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Body -->
+    <Border Padding="24,20,24,20" MinHeight="320">
+      <StackPanel Spacing="16">
+
+        <!-- STEP 1: Runtime & subpaths -->
+        <StackPanel Spacing="14" IsVisible="{Binding IsStep1}">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Carpeta de runtime"
+                       FontSize="18"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="Elegí dónde guardar los archivos de ejecución de Eslinga. Podés usar una única carpeta o personalizar cada subcarpeta por separado."
+                       TextWrapping="Wrap"
+                       FontSize="13"
+                       Opacity="0.8" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Carpeta base de runtime"
+                       FontWeight="SemiBold"
+                       FontSize="13" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Grid.Column="0"
+                       Text="{Binding RuntimeDirectory}"
+                       IsEnabled="{Binding IsEditable}"
+                       Watermark="Carpeta base para los archivos de runtime" />
+              <Button Grid.Column="1"
+                      Content="Examinar..."
+                      IsEnabled="{Binding IsEditable}"
+                      Click="OnBrowseRuntimeDirectoryClick"
+                      Margin="8,0,0,0"
+                      Padding="12,6" />
+            </Grid>
+          </StackPanel>
+
+          <CheckBox Content="Personalizar carpetas de runtime por separado"
+                    IsChecked="{Binding CustomizeSubPaths}"
+                    IsEnabled="{Binding IsEditable}" />
+
+          <Border IsVisible="{Binding CustomizeSubPaths}"
+                  Padding="14"
+                  CornerRadius="6"
+                  BorderThickness="1"
+                  BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="4">
+                <TextBlock Text="Distribución WSL" FontSize="12" Opacity="0.8" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0" Text="{Binding DistributionDirectory}" IsEnabled="{Binding IsEditable}" FontSize="12" />
+                  <Button Grid.Column="1" Content="Examinar..." Tag="distro" Click="OnBrowseSubPathClick" IsEnabled="{Binding IsEditable}" Margin="8,0,0,0" Padding="10,4" FontSize="12" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="Descargas" FontSize="12" Opacity="0.8" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0" Text="{Binding DownloadsDirectory}" IsEnabled="{Binding IsEditable}" FontSize="12" />
+                  <Button Grid.Column="1" Content="Examinar..." Tag="downloads" Click="OnBrowseSubPathClick" IsEnabled="{Binding IsEditable}" Margin="8,0,0,0" Padding="10,4" FontSize="12" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="Logs" FontSize="12" Opacity="0.8" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0" Text="{Binding LogsDirectory}" IsEnabled="{Binding IsEditable}" FontSize="12" />
+                  <Button Grid.Column="1" Content="Examinar..." Tag="logs" Click="OnBrowseSubPathClick" IsEnabled="{Binding IsEditable}" Margin="8,0,0,0" Padding="10,4" FontSize="12" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="Backups" FontSize="12" Opacity="0.8" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0" Text="{Binding BackupsDirectory}" IsEnabled="{Binding IsEditable}" FontSize="12" />
+                  <Button Grid.Column="1" Content="Examinar..." Tag="backups" Click="OnBrowseSubPathClick" IsEnabled="{Binding IsEditable}" Margin="8,0,0,0" Padding="10,4" FontSize="12" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="Certificados cliente (mTLS)" FontSize="12" Opacity="0.8" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox Grid.Column="0" Text="{Binding ClientCertificatesDirectory}" IsEnabled="{Binding IsEditable}" FontSize="12" />
+                  <Button Grid.Column="1" Content="Examinar..." Tag="certs" Click="OnBrowseSubPathClick" IsEnabled="{Binding IsEditable}" Margin="8,0,0,0" Padding="10,4" FontSize="12" />
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- STEP 2: data.vhdx -->
+        <StackPanel Spacing="14" IsVisible="{Binding IsStep2}">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Disco de datos de Docker (data.vhdx)"
+                       FontSize="18"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="Acá se almacenan tus imágenes, volúmenes y contenedores de Docker. Podés crear un disco virtual nuevo o recuperar un backup existente."
+                       TextWrapping="Wrap"
+                       FontSize="13"
+                       Opacity="0.8" />
+          </StackPanel>
+
+          <Border Padding="14"
+                  CornerRadius="6"
+                  BorderThickness="1"
+                  BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            <StackPanel Spacing="10">
+              <RadioButton GroupName="DataMode"
+                           Content="Crear un disco data.vhdx nuevo dentro de la carpeta de runtime"
+                           IsChecked="{Binding IsFreshInstall}"
+                           IsEnabled="{Binding IsEditable}" />
+              <StackPanel Orientation="Horizontal"
+                          Spacing="10"
+                          Margin="24,0,0,0"
+                          IsVisible="{Binding IsFreshInstall}">
+                <TextBlock Text="Tamaño máximo expandible:" VerticalAlignment="Center" FontSize="12" Opacity="0.8" />
+                <Slider Minimum="32"
+                        Maximum="1024"
+                        TickFrequency="32"
+                        IsSnapToTickEnabled="True"
+                        Width="180"
+                        Value="{Binding MaximumSizeGB}"
+                        IsEnabled="{Binding IsEditable}" />
+                <TextBox Text="{Binding MaximumSizeGB}"
+                         Width="72"
+                         IsEnabled="{Binding IsEditable}"
+                         FontSize="12" />
+                <TextBlock Text="GB" VerticalAlignment="Center" FontSize="12" Opacity="0.8" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Border Padding="14"
+                  CornerRadius="6"
+                  BorderThickness="1"
+                  BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            <StackPanel Spacing="10">
+              <RadioButton GroupName="DataMode"
+                           Content="Usar un archivo .vhdx existente (recuperar backup)"
+                           IsChecked="{Binding UseExistingBackup}"
+                           IsEnabled="{Binding IsEditable}" />
+              <Grid ColumnDefinitions="*,Auto"
+                    Margin="24,0,0,0"
+                    IsVisible="{Binding UseExistingBackup}">
+                <TextBox Grid.Column="0"
+                         Text="{Binding BackupVhdxPath}"
+                         IsEnabled="{Binding IsEditable}"
+                         Watermark="Ruta al archivo data.vhdx existente..." />
+                <Button Grid.Column="1"
+                        Content="Elegir .vhdx..."
+                        IsEnabled="{Binding IsEditable}"
+                        Click="OnBrowseBackupVhdxClick"
+                        Margin="8,0,0,0"
+                        Padding="12,6" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- STEP 3: Dependencies & Docker Engine CE on Alpine -->
+        <StackPanel Spacing="14" IsVisible="{Binding IsStep3}">
+          <StackPanel Spacing="4">
+            <TextBlock Text="Dependencias y Docker Engine (CE)"
+                       FontSize="18"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="Eslinga ejecuta Docker Engine (Community Edition) dentro de una distribución liviana de Alpine Linux en WSL 2."
+                       TextWrapping="Wrap"
+                       FontSize="13"
+                       Opacity="0.8" />
+          </StackPanel>
+
+          <!-- Windows Dependencies -->
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="Dependencias de Windows (CLI y Winget)" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="Volver a verificar" Click="OnRecheckDepsClick" IsEnabled="{Binding IsEditable}" Padding="10,4" FontSize="12" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,*,*">
+              <Border Grid.Column="0" Margin="0,0,4,0" Padding="10,7" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="winget" FontSize="12" />
+                  <TextBlock Grid.Column="1" Text="{Binding WingetStatus}" Foreground="{Binding WingetStatusBrush}" FontSize="12" FontWeight="SemiBold" />
+                </Grid>
+              </Border>
+              <Border Grid.Column="1" Margin="2,0,2,0" Padding="10,7" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="docker.exe" FontSize="12" />
+                  <TextBlock Grid.Column="1" Text="{Binding DockerCliStatus}" Foreground="{Binding DockerCliStatusBrush}" FontSize="12" FontWeight="SemiBold" />
+                </Grid>
+              </Border>
+              <Border Grid.Column="2" Margin="4,0,0,0" Padding="10,7" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="compose" FontSize="12" />
+                  <TextBlock Grid.Column="1" Text="{Binding ComposeStatus}" Foreground="{Binding ComposeStatusBrush}" FontSize="12" FontWeight="SemiBold" />
+                </Grid>
+              </Border>
+            </Grid>
+
+            <CheckBox Content="Instalar Docker CLI y Compose faltantes con Winget"
+                      IsChecked="{Binding InstallWithWinget}"
+                      IsEnabled="{Binding IsEditable}" />
+            <CheckBox Content="Configurar variables de entorno (DOCKER__HOST y mTLS)"
+                      IsChecked="{Binding SetEnvironmentVariables}"
+                      IsEnabled="{Binding IsEditable}" />
+          </StackPanel>
+
+          <!-- Alpine WSL 2 -->
+          <StackPanel Spacing="8">
+            <TextBlock Text="Distribución Alpine en WSL 2 para Docker Engine (CE)" FontWeight="SemiBold" FontSize="13" />
+            <Grid ColumnDefinitions="*,*">
+              <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="4">
+                <TextBlock Text="Nombre de la distribución WSL" FontSize="12" Opacity="0.8" />
+                <TextBox Text="{Binding DistributionName}" IsEnabled="{Binding IsEditable}" Watermark="Eslinga-Marco" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="4">
+                <TextBlock Text="Canal de Alpine" FontSize="12" Opacity="0.8" />
+                <ComboBox SelectedIndex="{Binding AlpineChannelIndex}" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Stretch">
+                  <ComboBoxItem Content="latest-stable (recomendado)" />
+                  <ComboBoxItem Content="edge" />
+                </ComboBox>
+              </StackPanel>
+            </Grid>
+
+            <Expander Header="Opciones avanzadas de Alpine (mirror, arquitectura)" HorizontalAlignment="Stretch">
+              <Grid ColumnDefinitions="2*,*" Margin="0,8,0,0">
+                <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="4">
+                  <TextBlock Text="Mirror" FontSize="12" Opacity="0.8" />
+                  <TextBox Text="{Binding AlpineMirror}" IsEnabled="{Binding IsEditable}" FontSize="12" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="4">
+                  <TextBlock Text="Arquitectura" FontSize="12" Opacity="0.8" />
+                  <ComboBox SelectedIndex="{Binding AlpineArchIndex}" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Stretch" FontSize="12">
+                    <ComboBoxItem Content="x86_64" />
+                    <ComboBoxItem Content="aarch64" />
+                  </ComboBox>
+                </StackPanel>
+              </Grid>
+            </Expander>
+          </StackPanel>
+
+          <!-- Progress & Status -->
+          <StackPanel Spacing="6" IsVisible="{Binding IsInstalling}">
+            <ProgressBar Minimum="0"
+                         Maximum="100"
+                         Value="{Binding ProgressPercent}"
+                         IsIndeterminate="{Binding IsProgressIndeterminate}"
+                         Height="6" />
+            <TextBlock Text="{Binding StatusMessage}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Opacity="0.85" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Error Banner -->
+        <Border Background="#26EF4444"
+                BorderBrush="#EF4444"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,8"
+                IsVisible="{Binding HasError}">
+          <TextBlock Text="{Binding ErrorMessage}"
+                     Foreground="#FCA5A5"
+                     FontSize="12"
+                     TextWrapping="Wrap" />
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <!-- Footer Navigation -->
+    <Border Padding="24,14"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Button Grid.Column="0"
+                Content="Cancelar"
+                IsEnabled="{Binding IsEditable}"
+                Click="OnCancelClick"
+                Padding="14,8" />
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+          <Button Content="Atrás"
+                  IsVisible="{Binding CanGoBack}"
+                  IsEnabled="{Binding IsEditable}"
+                  Click="OnBackClick"
+                  Padding="14,8" />
+          <Button Content="Siguiente"
+                  Classes="accent"
+                  IsVisible="{Binding ShowNextButton}"
+                  IsEnabled="{Binding CanAdvance}"
+                  Click="OnNextClick"
+                  Padding="16,8" />
+          <Button Content="Instalar Eslinga"
+                  Classes="accent"
+                  IsVisible="{Binding ShowInstallButton}"
+                  IsEnabled="{Binding CanAdvance}"
+                  Click="OnInstallClick"
+                  Padding="16,8" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </StackPanel>
+</Window>

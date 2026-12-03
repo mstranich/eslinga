@@ -23,6 +23,7 @@ public sealed class GanchoHost : IAsyncDisposable
     private readonly IScheduledTaskService _scheduledTaskService;
     private readonly IMaintenanceService _maintenanceService;
     private readonly ILegacyLanCleanup _legacyCleanup;
+    private readonly IInstallService? _installService;
     private readonly Func<ConfigLoadResult, IDockerApiClient> _dockerClientFactory;
     private readonly Func<LanExposureConfig, IDockerApiClient, ILanExposureCoordinator> _lanCoordinatorFactory;
     private readonly IEslingaLogger _logger;
@@ -50,7 +51,8 @@ public sealed class GanchoHost : IAsyncDisposable
         Func<ConfigLoadResult, IDockerApiClient> dockerClientFactory,
         Func<LanExposureConfig, IDockerApiClient, ILanExposureCoordinator> lanCoordinatorFactory,
         IEslingaLogger logger,
-        string? pipeName = null)
+        string? pipeName = null,
+        IInstallService? installService = null)
     {
         _initialConfig = initialConfig ?? throw new ArgumentNullException(nameof(initialConfig));
         _config = initialConfig;
@@ -60,6 +62,7 @@ public sealed class GanchoHost : IAsyncDisposable
         _scheduledTaskService = scheduledTaskService ?? throw new ArgumentNullException(nameof(scheduledTaskService));
         _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
         _legacyCleanup = legacyCleanup ?? throw new ArgumentNullException(nameof(legacyCleanup));
+        _installService = installService;
         _dockerClientFactory = dockerClientFactory ?? throw new ArgumentNullException(nameof(dockerClientFactory));
         _lanCoordinatorFactory = lanCoordinatorFactory ?? throw new ArgumentNullException(nameof(lanCoordinatorFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -151,6 +154,9 @@ public sealed class GanchoHost : IAsyncDisposable
 
                 case GanchoCommands.Update:
                     return await ExecuteUpdateAsync(request.CreateBackup, cancellationToken).ConfigureAwait(false);
+
+                case GanchoCommands.Install:
+                    return await ExecuteInstallAsync(request.ConfigPath, cancellationToken).ConfigureAwait(false);
 
                 case GanchoCommands.Shutdown:
                     return await ExecuteShutdownAsync(stopEngine: request.BoolArg == true, force: request.Force, cancellationToken)
@@ -353,6 +359,42 @@ public sealed class GanchoHost : IAsyncDisposable
             Ok: res.Succeeded,
             ExitCode: res.Succeeded ? 0 : 1,
             Message: res.Message);
+    }
+
+    private async Task<GanchoResponse> ExecuteInstallAsync(string? configPath, CancellationToken cancellationToken)
+    {
+        if (_installService is null)
+        {
+            return new GanchoResponse(Ok: false, ExitCode: 1, Message: "InstallService is not configured.");
+        }
+
+        await StopLanCoordinatorAsync().ConfigureAwait(false);
+        string resolvedConfig = string.IsNullOrWhiteSpace(configPath) ? _config.ConfigPath : configPath.Trim();
+        ConfigLocations locations = PathResolver.ResolveConfigLocations(resolvedConfig);
+
+        InstallResult res = await _installService
+            .InstallAsync(locations, new InstallOptions(NonInteractive: true), progress: null, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!res.Succeeded)
+        {
+            return new GanchoResponse(Ok: false, ExitCode: res.ExitCode, Message: res.Message);
+        }
+
+        _config = _configStore.LoadOrDefault(locations.ConfigPath, locations.DefaultConfigPath);
+        await EnsureLanCoordinatorStartedAsync(cancellationToken).ConfigureAwait(false);
+        if (_lanCoordinator is not null)
+        {
+            await _lanCoordinator.ReconcileOnceAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        GanchoStatusDto status = await BuildStatusAsync(cancellationToken).ConfigureAwait(false);
+        return new GanchoResponse(
+            Ok: true,
+            ExitCode: 0,
+            Message: res.Message,
+            Status: status,
+            LanSnapshot: status.LanSnapshot);
     }
 
     private async Task<GanchoResponse> ExecuteShutdownAsync(bool stopEngine, bool force, CancellationToken cancellationToken)

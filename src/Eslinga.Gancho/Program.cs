@@ -61,6 +61,20 @@ internal static class Program
                 ILanExposureBridge lanBridge = new NativeLanExposureBridge(legacyCleanup, coordinator: null, logger: logger);
                 LifecycleService lifecycle = new(wsl, vhdx, networkResolver, envService, lanBridge, processRunner, logger);
                 MaintenanceService maintenance = new(wsl, vhdx, lifecycle, scheduledTask, lanBridge, envService, logger);
+                CertificateService certificates = new(wsl, processRunner, elevation);
+                HttpAlpineReleaseClient alpineClient = new();
+                InstallService installService = new(
+                    configStore,
+                    wsl,
+                    vhdx,
+                    certificates,
+                    envService,
+                    scheduledTask,
+                    lifecycle,
+                    alpineClient,
+                    processRunner,
+                    elevation,
+                    logger);
 
                 await using GanchoHost host = new(
                     configResult,
@@ -72,7 +86,8 @@ internal static class Program
                     legacyCleanup,
                     CreateDockerClient,
                     CreateLanCoordinator,
-                    logger);
+                    logger,
+                    installService: installService);
 
                 using CancellationTokenSource cts = new();
                 Console.CancelKeyPress += (_, e) =>

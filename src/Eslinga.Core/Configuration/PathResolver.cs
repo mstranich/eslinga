@@ -107,8 +107,24 @@ public static partial class PathResolver
     }
 
     /// <summary>
-    /// Locates the workspace root containing <c>etc/config.json</c> or <c>etc/config.default.json</c>,
-    /// starting from <see cref="AppContext.BaseDirectory"/> (safe in Single-File builds).
+    /// Returns the default per-user Eslinga data directory under <c>%LOCALAPPDATA%\Eslinga</c>.
+    /// </summary>
+    public static string GetDefaultAppDataDirectory()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(localAppData))
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Path.Combine(home, ".eslinga");
+        }
+
+        return Path.Combine(localAppData, "Eslinga");
+    }
+
+    /// <summary>
+    /// Locates the workspace root containing <c>etc/config.json</c>, preferring <c>%LOCALAPPDATA%\Eslinga</c>
+    /// when configured, falling back to ancestor directories from <see cref="AppContext.BaseDirectory"/>,
+    /// and defaulting to <see cref="GetDefaultAppDataDirectory"/> when unconfigured.
     /// </summary>
     public static string FindWorkspaceBaseDirectory(string? explicitConfigPath = null)
     {
@@ -132,13 +148,18 @@ public static partial class PathResolver
             }
         }
 
+        string appDataBase = GetDefaultAppDataDirectory();
+        if (File.Exists(Path.Combine(appDataBase, "etc", "config.json")))
+        {
+            return appDataBase;
+        }
+
         string baseDir = Path.GetFullPath(AppContext.BaseDirectory);
         DirectoryInfo? current = new(baseDir);
         while (current is not null)
         {
             string etcDir = Path.Combine(current.FullName, "etc");
-            if (File.Exists(Path.Combine(etcDir, "config.json")) ||
-                File.Exists(Path.Combine(etcDir, "config.default.json")))
+            if (File.Exists(Path.Combine(etcDir, "config.json")))
             {
                 return current.FullName;
             }
@@ -146,7 +167,7 @@ public static partial class PathResolver
             current = current.Parent;
         }
 
-        return baseDir;
+        return appDataBase;
     }
 
     /// <summary>

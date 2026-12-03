@@ -24,7 +24,7 @@ public sealed class EngineMaintenanceViewModel : INotifyPropertyChanged, IDispos
     private readonly IEslingaLogger _logger;
     private readonly Action<Action> _uiPost;
 
-    private string _distroName = "eslinga-marco";
+    private string _distroName = "Eslinga-Marco";
     private string _distroDiskPath = string.Empty;
     private string _distroDiskSizeText = "-";
     private string _dataDiskPath = string.Empty;

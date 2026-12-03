@@ -18,6 +18,7 @@ public static class GanchoCommands
     public const string ToggleLan = "toggle-lan";
     public const string ToggleAutostart = "toggle-autostart";
     public const string Update = "update";
+    public const string Install = "install";
     public const string Shutdown = "shutdown-gancho";
 
     private static readonly HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase)
@@ -32,6 +33,7 @@ public static class GanchoCommands
         ToggleLan,
         ToggleAutostart,
         Update,
+        Install,
         Shutdown
     };
 

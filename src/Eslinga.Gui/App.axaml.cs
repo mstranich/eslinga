@@ -17,6 +17,7 @@ public sealed class App : Application
     private TrayFlyoutWindow? _flyoutWindow;
     private MainWindow? _mainWindow;
     private WorkbenchViewModel? _mainWindowVm;
+    private FirstRunWizardWindow? _wizardWindow;
     private NativeMenuItem? _startMenuItem;
     private NativeMenuItem? _stopMenuItem;
     private NativeMenuItem? _restartMenuItem;
@@ -26,6 +27,8 @@ public sealed class App : Application
 
     internal static TrayFlyoutViewModel? StartupViewModel { get; set; }
     internal static bool StartInTray { get; set; }
+    internal static bool NeedsFirstRunWizard { get; set; }
+    internal static Func<FirstRunWizardViewModel>? FirstRunWizardFactory { get; set; }
     internal static Func<WorkbenchViewModel>? WorkbenchFactory { get; set; }
     internal static Action? OnStartupReady { get; set; }
     internal static Action<Action>? OnRegisterActivateHandler { get; set; }
@@ -76,7 +79,7 @@ public sealed class App : Application
             _desktop = desktop;
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            if (StartupViewModel is { } vm)
+            if (!NeedsFirstRunWizard && StartupViewModel is { } vm)
             {
                 SetupTray(vm);
             }
@@ -85,7 +88,11 @@ public sealed class App : Application
             OnRegisterShutdownHandler?.Invoke(() => Dispatcher.UIThread.Post(ShutdownApplication));
             Dispatcher.UIThread.Post(() =>
             {
-                if (!StartInTray)
+                if (NeedsFirstRunWizard && FirstRunWizardFactory is not null)
+                {
+                    OpenFirstRunWizard();
+                }
+                else if (!StartInTray)
                 {
                     OpenOrActivateMainWindow(null);
                 }
@@ -140,6 +147,66 @@ public sealed class App : Application
         TrayIcon.SetIcons(this, new TrayIcons { _trayIcon });
 
         RefreshTrayVisuals();
+    }
+
+    private void OpenFirstRunWizard()
+    {
+        if (FirstRunWizardFactory is null)
+        {
+            OpenOrActivateMainWindow(null);
+            return;
+        }
+
+        if (_wizardWindow is not null)
+        {
+            _wizardWindow.Show();
+            _wizardWindow.Activate();
+            return;
+        }
+
+        FirstRunWizardViewModel wizardVm = FirstRunWizardFactory();
+        _wizardWindow = new FirstRunWizardWindow
+        {
+            DataContext = wizardVm
+        };
+
+        bool installSucceeded = false;
+
+        wizardVm.InstallCompleted += reloaded => Dispatcher.UIThread.Post(() =>
+        {
+            installSucceeded = true;
+            NeedsFirstRunWizard = false;
+            StartupViewModel?.UpdateConfigSnapshot(reloaded);
+            if (_trayIcon is null && StartupViewModel is { } trayVm)
+            {
+                SetupTray(trayVm);
+            }
+            _wizardWindow?.Close();
+            _wizardWindow = null;
+            OpenOrActivateMainWindow(null);
+            if (StartupViewModel is { } vm)
+            {
+                _ = vm.RefreshStateAsync();
+            }
+        });
+
+        wizardVm.Cancelled += () => Dispatcher.UIThread.Post(() =>
+        {
+            _wizardWindow?.Close();
+            _wizardWindow = null;
+            ShutdownApplication();
+        });
+
+        _wizardWindow.Closed += (_, _) =>
+        {
+            _wizardWindow = null;
+            if (!installSucceeded)
+            {
+                ShutdownApplication();
+            }
+        };
+        _wizardWindow.Show();
+        _wizardWindow.Activate();
     }
 
     private void ToggleOrShowFlyout()
